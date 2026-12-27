@@ -55,6 +55,7 @@ async function buildIife(entry, fileName, globalName) {
 
 await buildIife("src/background/service-worker.ts", "background.js", "EngajeBackground");
 await buildIife("src/content/content-script.ts", "content.js", "EngajeContent");
+await buildIife("src/content/github-star-script.ts", "github-star.js", "EngajeGithubStar");
 
 copyFileSync(resolve(root, "manifest.json"), resolve(dist, "manifest.json"));
 cpSync(resolve(root, "public/icons"), resolve(dist, "icons"), { recursive: true });

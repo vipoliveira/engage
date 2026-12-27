@@ -1,8 +1,23 @@
-import { displayHandle } from "../core/handles";
+import {
+  GATE_COPY,
+  GATE_FOLLOW_CTA,
+  GATE_FOLLOW_STEP,
+  GATE_STAR_CTA,
+  GATE_STAR_STEP,
+  GATE_TITLE,
+  GATE_VERIFY_CTA,
+  nextIncompleteStep,
+} from "../core/gate";
+import { displayHandle, normalizeHandle } from "../core/handles";
+import { moveFocusedIndex, nextTypeFilter, queueKeyAction } from "../core/keyboard";
 import {
   COMPACT_SORT_LABEL,
+  EMPTY_SYNC_COPY,
+  EMPTY_SYNC_TITLE,
   INBOX_ZERO_COPY,
   LOGGED_OUT_COPY,
+  MISSING_HANDLE_COPY,
+  MISSING_HANDLE_ERROR,
   MISSING_HANDLE_PLACEHOLDER,
   MISSING_HANDLE_PROMPT,
   MISSING_HANDLE_SAVE,
@@ -15,23 +30,19 @@ import {
   shouldPromptMissingHandle,
   typeCounts,
 } from "../core/panel";
-import { countByStatus, filterAndSortQueue } from "../core/queue";
+import { filterAndSortQueue } from "../core/queue";
 import type { ScanProgress } from "../core/scan";
+import { formatQueueAge, formatSyncRelative, isQueueAgeOld } from "../core/time";
+import { createSyncGuard, emptyQueueView } from "../core/sync";
 import {
-  formatLastSyncFooter,
-  formatQueueAge,
-  formatSyncRelative,
-  isQueueAgeOld,
-} from "../core/time";
-import {
-  createSyncGuard,
-  emptyQueueView,
-  headerSyncLabel,
-  NOTIFICATIONS_SYNC_NOTICE,
-  OPEN_NOTIFICATIONS_CTA,
-} from "../core/sync";
+  TOAST_UNDO,
+  UNDO_TOAST_MS,
+  createUndoRecord,
+  restoredStatus,
+  type UndoRecord,
+} from "../core/undo";
 import { DM_MEDIA_FALLBACK, type ItemStatus, type QueueItem, type QueueSort, type TypeFilter } from "../core/types";
-import type { ExtensionMessage, PanelState, SyncResponse } from "../shared/messages";
+import type { ExtensionMessage, GateVerifyResponse, PanelState, SyncResponse } from "../shared/messages";
 import "./tokens.css";
 import "./styles.css";
 
@@ -39,47 +50,81 @@ const SORT_CYCLE: QueueSort[] = ["oldest", "newest", "author"];
 
 interface UiState {
   panel: PanelState | null;
-  status: ItemStatus;
   type: TypeFilter;
   sort: QueueSort;
   handleInput: string;
+  handleError: string | null;
   notice: string | null;
   error: string | null;
+  gateNote: string | null;
   notificationsHint: boolean;
   syncing: boolean;
   scanProgress: ScanProgress | null;
+  focusedId: string | null;
+  toast: UndoRecord | null;
+  enteringIds: Set<string>;
+  previousPendingIds: Set<string>;
+  previousCount: number;
+  switchingTabs: boolean;
+  animating: boolean;
 }
 
 const ui: UiState = {
   panel: null,
-  status: "pending",
   type: "all",
   sort: "oldest",
   handleInput: "",
+  handleError: null,
   notice: null,
   error: null,
+  gateNote: null,
   notificationsHint: false,
   syncing: false,
   scanProgress: null,
+  focusedId: null,
+  toast: null,
+  enteringIds: new Set(),
+  previousPendingIds: new Set(),
+  previousCount: 0,
+  switchingTabs: false,
+  animating: false,
 };
 
 const syncGuard = createSyncGuard();
-
 const app = document.querySelector<HTMLDivElement>("#app");
+let toastTimer: number | undefined;
+let toastPaused = false;
 
 const ICONS = {
-  refresh: `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11 3.7" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M11 1.8v2.6h2.6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
-  external: `<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 13 12.5V10" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9 2h5v5M14 2 7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
-  check: `<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.2 8.2 3 3 6.6-6.6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`,
-  lock: `<svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.2" y="7" width="9.6" height="6.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
-  reply: `<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 4.2 2.8 7.5l3.4 3.3M3.2 7.5H10a3.2 3.2 0 0 1 3.2 3.2V12" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
-  repost: `<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 6.2 2.5 8l1.7 1.8M11.8 9.8 13.5 8l-1.7-1.8M3 8h7.2M13 8H5.8" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
-  dm: `<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="3.4" width="11.6" height="9.2" fill="none" stroke="currentColor" stroke-width="1.25"/><path d="m2.6 4.2 5.4 4.1 5.4-4.1" fill="none" stroke="currentColor" stroke-width="1.25"/></svg>`,
-  sort: `<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6M5 3.2 3.2 5.2M5 3.2 6.8 5.2M11 12.8V3.2M11 12.8 9.2 10.8M11 12.8l1.8-2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
+  refresh: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.2v2.9h-2.9"/></svg>`,
+  refreshSm: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.2v2.9h-2.9"/></svg>`,
+  external: `<svg class="i-ext" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 9.8 9.8 4.2"/><path d="M5.2 4.2h4.6v4.6"/></svg>`,
+  externalCta: `<svg class="i-ext" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 9.8 9.8 4.2"/><path d="M5.2 4.2h4.6v4.6"/></svg>`,
+  check: `<svg class="i-check" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7.4 2.6 2.6 5.4-5.8"/></svg>`,
+  checkSm: `<svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7.4 2.6 2.6 5.4-5.8"/></svg>`,
+  chev: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 4.7 2.8 2.8 2.8-2.8"/></svg>`,
+  reply: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 2.6 2.1 5.1l2.5 2.5"/><path d="M2.1 5.1h5.3A2.5 2.5 0 0 1 9.9 7.6v1.8"/></svg>`,
+  repost: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.4h7.2L7.6 2.8"/><path d="M10 7.6H2.8l1.6 1.6"/></svg>`,
+  dm: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.6" y="2.6" width="8.8" height="6.8" rx="1.4"/><path d="m2.2 3.4 3.8 3 3.8-3"/></svg>`,
+  syncState: `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.6 6.2A6 6 0 0 0 3.4 7.4"/><path d="M3.2 4.2v3.3h3.3"/><path d="M3.4 11.8a6 6 0 0 0 11.2-1.2"/><path d="M14.8 13.8v-3.3h-3.3"/></svg>`,
+  at: `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="2.6"/><path d="M11.6 6.4v3.4a1.9 1.9 0 0 0 3.8 0V9a6.4 6.4 0 1 0-2.5 5.1"/></svg>`,
+  inbox: `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.2 9.2 3.1 3.1 6.5-6.8"/></svg>`,
+  lock: `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="10" height="7" rx="1.6"/><path d="M6.2 8V6.2a2.8 2.8 0 0 1 5.6 0V8"/></svg>`,
+  follow: `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.2" cy="6.4" r="2.3"/><path d="M3.4 14.2c.4-2.3 2-3.5 3.8-3.5s3.4 1.2 3.8 3.5"/><path d="M13.2 6.2v4.2M11.1 8.3h4.2"/></svg>`,
 };
 
 async function send<T>(message: ExtensionMessage): Promise<T> {
   return chrome.runtime.sendMessage(message) as Promise<T>;
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, prefersReducedMotion() ? 1 : ms);
+  });
 }
 
 function clearMessages(): void {
@@ -89,10 +134,18 @@ function clearMessages(): void {
 }
 
 async function refresh(): Promise<void> {
+  if (ui.animating) return;
   ui.panel = await send<PanelState>({ type: "GET_PANEL_STATE" });
   if (!ui.handleInput) {
     ui.handleInput = ui.panel.activeHandle ?? "";
   }
+  const pendingIds = new Set((ui.panel.items ?? []).filter((item) => item.status === "pending").map((item) => item.id));
+  if (ui.previousPendingIds.size > 0) {
+    for (const id of pendingIds) {
+      if (!ui.previousPendingIds.has(id)) ui.enteringIds.add(id);
+    }
+  }
+  ui.previousPendingIds = pendingIds;
   render();
 }
 
@@ -140,222 +193,267 @@ function itemBody(item: QueueItem): { context: string | null; text: string; mute
   };
 }
 
-function renderItem(item: QueueItem): string {
-  const body = itemBody(item);
-  const ageClass = isQueueAgeOld(item.createdAt) ? "item-age old" : "item-age";
-  const pendingAction =
-    item.status === "pending"
-      ? ""
-      : `<button type="button" class="btn btn-ghost" data-action="status" data-status="pending">Pendente</button>`;
-  const repliedAction =
-    item.status === "replied"
-      ? ""
-      : `<button type="button" class="btn btn-secondary" data-action="status" data-status="replied">${ICONS.check}Respondido</button>`;
-  const ignoredAction =
-    item.status === "ignored"
-      ? ""
-      : `<button type="button" class="btn btn-ghost" data-action="status" data-status="ignored">Ignorar</button>`;
+function visiblePending(): QueueItem[] {
+  return filterAndSortQueue(ui.panel?.items ?? [], {
+    status: "pending",
+    type: ui.type,
+    authorQuery: "",
+    sort: ui.sort,
+  });
+}
 
+function renderItem(item: QueueItem, index: number): string {
+  const body = itemBody(item);
+  const old = isQueueAgeOld(item.createdAt);
+  const entering = ui.enteringIds.has(item.id);
+  const focused = ui.focusedId === item.id;
   return `
-    <article class="item" data-id="${escapeHtml(item.id)}">
-      <div class="item-meta">
-        <span class="item-type">${itemTypeIcon(item.type)}${itemTypeLabel(item.type)}</span>
-        <span class="item-name">${escapeHtml(item.authorName)}</span>
-        <span class="item-handle">${escapeHtml(displayHandle(item.authorHandle))}</span>
-        <span class="${ageClass}">${escapeHtml(formatQueueAge(item.createdAt))}</span>
+    <article class="eg-item${entering ? " is-entering" : ""}" data-id="${escapeHtml(item.id)}"${focused ? ' data-focused="true"' : ""}${entering ? ` style="--eg-i:${Math.min(index, 4)}"` : ""}>
+      <div class="eg-meta">
+        <span class="eg-type">${itemTypeIcon(item.type)}${itemTypeLabel(item.type)}</span>
+        <span class="eg-name">${escapeHtml(item.authorName)}</span>
+        <span class="eg-handle">${escapeHtml(displayHandle(item.authorHandle))}</span>
+        <span class="eg-age">${old ? `<i class="eg-dot" title="Em aberto há 1 dia ou mais"></i>` : ""}${escapeHtml(formatQueueAge(item.createdAt))}</span>
       </div>
-      ${body.context ? `<p class="item-context">${escapeHtml(body.context)}</p>` : ""}
-      <p class="item-text${body.muted ? " muted" : ""}${body.clamp ? " clamp" : ""}">${escapeHtml(body.text)}</p>
-      <div class="item-actions">
-        <a class="btn btn-primary" href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">Abrir no X ${ICONS.external}</a>
-        ${repliedAction}
-        ${ignoredAction}
-        ${pendingAction}
+      ${body.context ? `<div class="eg-ctx">${escapeHtml(body.context)}</div>` : ""}
+      <div class="eg-text${body.muted ? " is-muted" : ""}${body.clamp ? " is-clamp" : ""}">${escapeHtml(body.text)}</div>
+      <div class="eg-actions">
+        <a class="eg-btn eg-btn-primary" href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">Abrir no X ${ICONS.external}</a>
+        <button type="button" class="eg-btn eg-btn-secondary" data-action="status" data-status="replied">${ICONS.check}Respondido</button>
+        <button type="button" class="eg-btn eg-btn-ghost" data-action="status" data-status="ignored">Ignorar</button>
       </div>
     </article>
   `;
 }
 
-function renderScanChrome(): string {
-  if (!ui.syncing) return "";
-  const progress = ui.scanProgress;
-  const percent = progress?.percent ?? 6;
-  const status = progress
-    ? `<strong>${escapeHtml(progress.index)}</strong> ${escapeHtml(progress.description)}`
-    : "Sincronizando…";
-  return `
-    <div class="scan-chrome">
-      <div class="sync-progress" role="progressbar" aria-label="${escapeHtml(progress?.label ?? "Sincronizando")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
-        <span class="sync-progress-bar" style="width: ${percent}%"></span>
-      </div>
-      <div class="scan-status">
-        <span class="scan-status-text">${status}</span>
-        ${
-          progress?.cancellable !== false
-            ? `<button type="button" class="scan-cancel" id="cancel-scan">Cancelar</button>`
-            : ""
-        }
-      </div>
-    </div>
-  `;
+function progressMode(): { active: boolean; mode: "indeterminate" | "determinate"; width: string } {
+  if (!ui.syncing) return { active: false, mode: "indeterminate", width: "0" };
+  if (ui.scanProgress) {
+    return { active: true, mode: "determinate", width: `${ui.scanProgress.percent}%` };
+  }
+  return { active: true, mode: "indeterminate", width: "30%" };
 }
 
-function renderLoggedOut(panel: PanelState | null): string {
+function renderHeader(pending: number, showSort: boolean, showRefresh = true): string {
+  const progress = progressMode();
+  const roll = pending !== ui.previousCount && pending > 0 ? " eg-roll" : "";
   return `
-    <section class="panel">
-      <header class="header">
-        <div class="header-row">
-          <div class="brand">
-            <h1 class="wordmark">Engage</h1>
-            <span class="count">—</span>
-          </div>
-        </div>
-      </header>
-      <div class="state">
-        <div class="state-mid">
-          <div class="state-mark lock">${ICONS.lock}</div>
-          <h2>Você não está logado no X</h2>
-          <p>${escapeHtml(LOGGED_OUT_COPY)}</p>
-          <div class="state-row">
-            <button type="button" class="btn btn-primary" id="open-x">Abrir x.com ${ICONS.external}</button>
-          </div>
-          <p class="state-note">${escapeHtml(SAFETY_NOTE)}</p>
-          ${
-            panel?.activeHandle
-              ? ""
-              : `<div class="handle-fallback">
-                  <input id="handle-input" value="${escapeHtml(ui.handleInput)}" placeholder="${escapeHtml(MISSING_HANDLE_PLACEHOLDER)}" />
-                  <button type="button" class="btn btn-accent" id="save-handle">${escapeHtml(MISSING_HANDLE_SAVE)}</button>
-                </div>`
-          }
-        </div>
-        <div class="state-footer">
-          <span>Última sincronização</span>
-          <span class="mono">${escapeHtml(formatLastSyncFooter(panel?.lastSyncAt ?? null))}</span>
-        </div>
+    <header class="eg-header">
+      <div class="eg-brand">
+        <h1 class="eg-wordmark">Engage</h1>
+        <span class="eg-count${roll}" data-zero="${pending > 0 ? "false" : "true"}">${pending > 0 ? pending : ""}</span>
       </div>
-    </section>
-  `;
-}
-
-function renderNotificationsNotice(): string {
-  return `
-    <div class="sync-hint">
-      <p>${escapeHtml(ui.notice ?? NOTIFICATIONS_SYNC_NOTICE)}</p>
-      <button type="button" class="btn btn-primary" id="open-notifications">${escapeHtml(OPEN_NOTIFICATIONS_CTA)} ${ICONS.external}</button>
-    </div>
-  `;
-}
-
-function renderNeedsNotifications(panel: PanelState, counts: ReturnType<typeof countByStatus>): string {
-  return `
-    <section class="panel">
-      ${renderHeader(panel, 0, { all: 0, reply: 0, repost: 0, dm: 0 }, false)}
-      ${renderScanChrome()}
-      <div class="state">
-        <div class="state-mid">
-          <h2>Sincronize pelas notificações</h2>
-          <p>${escapeHtml(NOTIFICATIONS_SYNC_NOTICE)}</p>
-          <div class="state-row">
-            <button type="button" class="btn btn-primary" id="open-notifications">${escapeHtml(OPEN_NOTIFICATIONS_CTA)} ${ICONS.external}</button>
-            <button type="button" class="btn btn-secondary" id="sync"${syncButtonAttrs()}>${ICONS.refresh}Verificar novamente</button>
-          </div>
-          <p class="state-note">A fila só fica completa depois de ler x.com/notifications. Esta página sozinha não confirma Inbox zero.</p>
-        </div>
-      </div>
-      ${renderStatusSwitch(counts)}
-    </section>
-  `;
-}
-
-function renderInboxZero(panel: PanelState, counts: ReturnType<typeof countByStatus>): string {
-  const handle = panel.activeHandle ? displayHandle(panel.activeHandle) : "@conta";
-  return `
-    <section class="panel">
-      ${renderHeader(panel, 0, { all: 0, reply: 0, repost: 0, dm: 0 }, false)}
-      ${renderScanChrome()}
-      <div class="state">
-        <div class="state-mid">
-          <div class="state-mark">${ICONS.check}</div>
-          <h2>Inbox zero</h2>
-          <p>${escapeHtml(INBOX_ZERO_COPY(handle))}</p>
-          <div class="state-row">
-            <button type="button" class="btn btn-secondary" id="sync"${syncButtonAttrs()}>${ICONS.refresh}Verificar novamente</button>
-            <span class="sync">${escapeHtml(headerSyncLabel(ui.syncing, formatSyncRelative(panel.lastSyncAt)))}</span>
-          </div>
-        </div>
-      </div>
-      ${renderStatusSwitch(counts)}
-    </section>
-  `;
-}
-
-function syncButtonAttrs(): string {
-  return ui.syncing ? ` disabled aria-busy="true"` : "";
-}
-
-function renderHeader(
-  panel: PanelState,
-  pending: number,
-  types: Record<TypeFilter, number>,
-  showSort: boolean,
-): string {
-  return `
-    <header class="header">
-      <div class="header-row">
-        <div class="brand">
-          <h1 class="wordmark">Engage</h1>
-          <span class="count">
-            ${pending > 0 ? `<span class="dot"></span>` : ""}
-            <strong>${pending}</strong>
-            pendentes
-          </span>
-        </div>
-        <div class="sync">
-          <span>${escapeHtml(headerSyncLabel(ui.syncing, formatSyncRelative(panel.lastSyncAt)))}</span>
-          <button type="button" class="icon-btn" id="sync" aria-label="Atualizar"${syncButtonAttrs()}>${ICONS.refresh}</button>
-        </div>
-      </div>
-      <div class="header-tools">
-        <nav class="tabs" aria-label="Tipo">
-          ${TYPE_FILTERS.map((type) => {
-            return `<button type="button" class="tab" data-type="${type}" aria-selected="${ui.type === type}">${TYPE_TAB_LABEL[type]} <span class="n">${types[type]}</span></button>`;
-          }).join("")}
-        </nav>
+      <div class="eg-header-actions">
         ${
           showSort
-            ? `<button type="button" class="sort" id="sort" title="${escapeHtml(SORT_TITLE[ui.sort])}" aria-label="${escapeHtml(SORT_TITLE[ui.sort])}"><span class="sort-label">${escapeHtml(COMPACT_SORT_LABEL[ui.sort])} ⌄</span><span class="sort-compact" aria-hidden="true">${ICONS.sort}</span></button>`
+            ? `<button type="button" class="eg-ghost" id="sort" title="${escapeHtml(SORT_TITLE[ui.sort])}">${escapeHtml(COMPACT_SORT_LABEL[ui.sort])} ${ICONS.chev}</button>`
             : ""
         }
+        ${
+          showRefresh
+            ? `<button type="button" class="eg-iconbtn" id="sync" title="Atualizar" aria-label="Atualizar"${ui.syncing ? ' aria-busy="true"' : ""}>${ICONS.refresh}</button>`
+            : ""
+        }
+      </div>
+      <div class="eg-progress" data-active="${progress.active ? "true" : "false"}" data-mode="${progress.mode}">
+        <i style="width:${progress.width}"></i>
       </div>
     </header>
   `;
 }
 
-function renderStatusSwitch(counts: ReturnType<typeof countByStatus>): string {
-  if (counts.replied === 0 && counts.ignored === 0 && ui.status === "pending") return "";
+function renderTabs(types: Record<TypeFilter, number>): string {
+  const index = TYPE_FILTERS.indexOf(ui.type);
   return `
-    <div class="status-switch">
-      <button type="button" data-status-tab="pending" aria-pressed="${ui.status === "pending"}">Pendentes ${counts.pending}</button>
-      <button type="button" data-status-tab="replied" aria-pressed="${ui.status === "replied"}">Respondidos ${counts.replied}</button>
-      <button type="button" data-status-tab="ignored" aria-pressed="${ui.status === "ignored"}">Ignorados ${counts.ignored}</button>
+    <div class="eg-tabs-wrap">
+      <div class="eg-seg" role="tablist" aria-label="Tipo" style="--eg-seg-index:${index}">
+        <span class="eg-seg-pill"></span>
+        ${TYPE_FILTERS.map((type) => {
+          const count = types[type];
+          return `<button type="button" class="eg-tab" role="tab" data-type="${type}" aria-selected="${ui.type === type}">${TYPE_TAB_LABEL[type]}${count > 0 ? ` <span class="n">${count}</span>` : ` <span class="n" data-zero="true">0</span>`}</button>`;
+        }).join("")}
+      </div>
     </div>
   `;
+}
+
+function footerStatus(panel: PanelState | null): string {
+  if (ui.syncing && ui.scanProgress) {
+    return `<i class="sync-dot"></i><span><b>${escapeHtml(ui.scanProgress.index)}</b> ${escapeHtml(ui.scanProgress.description)}</span>`;
+  }
+  if (ui.syncing) {
+    return `<i class="sync-dot"></i><span>Sincronizando…</span>`;
+  }
+  return `<span>${escapeHtml(formatSyncRelative(panel?.lastSyncAt ?? null))}</span>`;
+}
+
+function renderFooter(panel: PanelState | null, showHandle = true): string {
+  const handle = panel?.activeHandle ? displayHandle(panel.activeHandle) : "";
+  const cancel =
+    ui.syncing && ui.scanProgress?.cancellable !== false
+      ? `<button type="button" class="cancel" id="cancel-scan">Cancelar</button>`
+      : showHandle && handle
+        ? `<span class="handle">${escapeHtml(handle)}</span>`
+        : `<span></span>`;
+  return `
+    <footer class="eg-footer">
+      <span class="status">${footerStatus(panel)}</span>
+      ${cancel}
+    </footer>
+  `;
+}
+
+function renderToast(): string {
+  if (!ui.toast) return "";
+  return `
+    <div class="eg-toast" role="status" aria-live="polite">
+      <span>${escapeHtml(ui.toast.label)}</span>
+      <button type="button" class="undo" id="undo-toast">${TOAST_UNDO}</button>
+    </div>
+  `;
+}
+
+function renderStateShell(options: {
+  panel: PanelState | null;
+  icon: string;
+  title: string;
+  text: string;
+  actions: string;
+  extra?: string;
+  showTabs?: boolean;
+  showRefresh?: boolean;
+  gateIcon?: boolean;
+}): string {
+  const types = { all: 0, reply: 0, repost: 0, dm: 0 };
+  return `
+    <section class="eg-panel">
+      ${renderHeader(0, false, options.showRefresh ?? true)}
+      ${options.showTabs ? renderTabs(types) : ""}
+      <div class="eg-state-area">
+        <div class="eg-state">
+          <div class="eg-state-icon${options.gateIcon ? " is-gate" : ""}">${options.icon}</div>
+          <h1 class="eg-state-title">${escapeHtml(options.title)}</h1>
+          <p class="eg-state-text">${escapeHtml(options.text)}</p>
+          ${options.extra ?? ""}
+          <div class="eg-state-actions">${options.actions}</div>
+        </div>
+      </div>
+      ${renderFooter(options.panel)}
+    </section>
+  `;
+}
+
+function renderLoggedOut(panel: PanelState | null): string {
+  return renderStateShell({
+    panel,
+    icon: ICONS.lock,
+    title: "Você não está logado no X",
+    text: LOGGED_OUT_COPY,
+    actions: `<button type="button" class="eg-cta eg-cta-primary" id="open-x">Abrir x.com ${ICONS.externalCta}</button>`,
+    extra: `<p class="eg-gate-note">${escapeHtml(SAFETY_NOTE)}</p>`,
+    showRefresh: false,
+  });
+}
+
+function renderHandlePrompt(panel: PanelState | null): string {
+  const empty = !ui.handleInput.trim();
+  return `
+    <section class="eg-panel">
+      ${renderHeader(0, false, false)}
+      <div class="eg-state-area">
+        <div class="eg-state">
+          <div class="eg-state-icon">${ICONS.at}</div>
+          <h1 class="eg-state-title">${escapeHtml(MISSING_HANDLE_PROMPT)}</h1>
+          <p class="eg-state-text">${escapeHtml(MISSING_HANDLE_COPY)}</p>
+          <form class="eg-handle-form" id="handle-form">
+            <label class="eg-input${ui.handleError ? " is-error" : ""}">
+              <span class="at">@</span>
+              <input id="handle-input" value="${escapeHtml(ui.handleInput.replace(/^@+/, ""))}" placeholder="${escapeHtml(MISSING_HANDLE_PLACEHOLDER)}" aria-label="Seu @ no X" />
+            </label>
+            <button class="eg-cta eg-cta-primary" type="submit" id="save-handle"${empty ? " disabled" : ""}>${escapeHtml(MISSING_HANDLE_SAVE)}</button>
+          </form>
+          ${ui.handleError ? `<p class="eg-handle-error">${escapeHtml(ui.handleError)}</p>` : ""}
+        </div>
+      </div>
+      ${renderFooter(panel, false)}
+    </section>
+  `;
+}
+
+function renderGate(panel: PanelState): string {
+  const snapshot = {
+    followUnlocked: panel.followUnlocked,
+    starUnlocked: panel.starUnlocked,
+    gateUnlockedAt: panel.gateUnlockedAt,
+    ownerBypass: false,
+    unlocked: panel.gateUnlocked,
+  };
+  const next = nextIncompleteStep(snapshot);
+  const primary =
+    next === "star"
+      ? `<button type="button" class="eg-cta eg-cta-primary" id="open-repo">${escapeHtml(GATE_STAR_CTA)} ${ICONS.externalCta}</button>`
+      : `<button type="button" class="eg-cta eg-cta-primary" id="open-creator">${escapeHtml(GATE_FOLLOW_CTA)} ${ICONS.externalCta}</button>`;
+  return renderStateShell({
+    panel,
+    icon: ICONS.follow,
+    title: GATE_TITLE,
+    text: GATE_COPY,
+    gateIcon: true,
+    extra: `
+      <ul class="eg-checklist">
+        <li>
+          <button type="button" class="eg-check-item" id="open-creator" data-done="${panel.followUnlocked ? "true" : "false"}">
+            <span class="eg-check-mark">${panel.followUnlocked ? ICONS.checkSm : ""}</span>
+            <span>${escapeHtml(GATE_FOLLOW_STEP)}</span>
+          </button>
+        </li>
+        <li>
+          <button type="button" class="eg-check-item" id="open-repo" data-done="${panel.starUnlocked ? "true" : "false"}">
+            <span class="eg-check-mark">${panel.starUnlocked ? ICONS.checkSm : ""}</span>
+            <span>${escapeHtml(GATE_STAR_STEP)}</span>
+          </button>
+        </li>
+      </ul>
+      ${ui.gateNote ? `<p class="eg-gate-note">${escapeHtml(ui.gateNote)}</p>` : ""}
+    `,
+    actions: `${primary}<button type="button" class="eg-ghost" id="verify-gate">${escapeHtml(GATE_VERIFY_CTA)}</button>`,
+    showRefresh: false,
+  });
+}
+
+function renderNeedsNotifications(panel: PanelState): string {
+  return renderStateShell({
+    panel,
+    icon: ICONS.syncState,
+    title: EMPTY_SYNC_TITLE,
+    text: EMPTY_SYNC_COPY,
+    showTabs: true,
+    actions: `
+      <button type="button" class="eg-cta eg-cta-primary" id="open-notifications">Abrir notificações no X ${ICONS.externalCta}</button>
+      <button type="button" class="eg-ghost" id="sync">${ICONS.refreshSm}Verificar novamente</button>
+    `,
+  });
+}
+
+function renderInboxZero(panel: PanelState): string {
+  const handle = panel.activeHandle ? displayHandle(panel.activeHandle) : "@conta";
+  return renderStateShell({
+    panel,
+    icon: ICONS.inbox,
+    title: "Inbox zero",
+    text: INBOX_ZERO_COPY(handle),
+    showTabs: true,
+    actions: `<button type="button" class="eg-ghost" id="sync">${ICONS.refreshSm}Verificar novamente</button>`,
+  });
 }
 
 function render(): void {
   if (!app) return;
   const panel = ui.panel;
   const items = panel?.items ?? [];
-  const counts = countByStatus(items);
   const pendingItems = items.filter((item) => item.status === "pending");
-  const types = typeCounts(items, ui.status);
-  const visible = filterAndSortQueue(items, {
-    status: ui.status,
-    type: ui.type,
-    authorQuery: "",
-    sort: ui.sort,
-  });
+  const types = typeCounts(items, "pending");
+  const visible = visiblePending();
 
   if (!panel?.loggedIn) {
     app.innerHTML = renderLoggedOut(panel);
@@ -364,73 +462,55 @@ function render(): void {
   }
 
   if (shouldPromptMissingHandle(panel)) {
-    app.innerHTML = `
-      <section class="panel">
-        <header class="header">
-          <div class="header-row">
-            <div class="brand">
-              <h1 class="wordmark">Engage</h1>
-              <span class="count">—</span>
-            </div>
-          </div>
-        </header>
-        <div class="state">
-          <div class="state-mid">
-            <h2>${escapeHtml(MISSING_HANDLE_PROMPT)}</h2>
-            <p>O Engage não detectou o handle logado. Salve o @ para isolar a fila desta conta.</p>
-            <div class="handle-fallback">
-              <input id="handle-input" value="${escapeHtml(ui.handleInput)}" placeholder="${escapeHtml(MISSING_HANDLE_PLACEHOLDER)}" />
-              <button type="button" class="btn btn-accent" id="save-handle">${escapeHtml(MISSING_HANDLE_SAVE)}</button>
-            </div>
-            ${ui.error ? `<p class="notice error">${escapeHtml(ui.error)}</p>` : ""}
-          </div>
-        </div>
-      </section>
-    `;
+    app.innerHTML = renderHandlePrompt(panel);
     bind();
     return;
   }
 
-  if (ui.status === "pending" && pendingItems.length === 0 && !ui.syncing) {
+  if (panel && !panel.gateUnlocked) {
+    app.innerHTML = renderGate(panel);
+    bind();
+    return;
+  }
+
+  if (pendingItems.length === 0 && !ui.syncing) {
     const emptyView = emptyQueueView({
       pendingCount: 0,
       lastNotificationsSyncAt: panel.lastNotificationsSyncAt,
     });
     app.innerHTML =
       emptyView === "needs-notifications" || ui.notificationsHint
-        ? renderNeedsNotifications(panel, counts)
-        : renderInboxZero(panel, counts);
+        ? renderNeedsNotifications(panel)
+        : renderInboxZero(panel);
     bind();
+    ui.previousCount = 0;
+    ui.enteringIds.clear();
     return;
   }
 
+  if (ui.focusedId && !visible.some((item) => item.id === ui.focusedId)) {
+    ui.focusedId = visible[0]?.id ?? null;
+  }
+
   app.innerHTML = `
-    <section class="panel">
-      ${renderHeader(panel, counts.pending, types, visible.length > 0 || ui.status === "pending" || pendingItems.length > 0)}
-      ${renderScanChrome()}
-      ${ui.error ? `<p class="notice error">${escapeHtml(ui.error)}</p>` : ""}
-      ${
-        ui.syncing
-          ? ""
-          : ui.notificationsHint
-            ? renderNotificationsNotice()
-            : ui.notice
-              ? `<p class="notice">${escapeHtml(ui.notice)}</p>`
-              : ""
-      }
+    <section class="eg-panel">
+      ${renderHeader(pendingItems.length, pendingItems.length > 0)}
+      ${renderTabs(types)}
+      ${ui.error ? `<p class="eg-notice">${escapeHtml(ui.error)}</p>` : ""}
+      ${ui.notice && !ui.syncing ? `<p class="eg-notice">${escapeHtml(ui.notice)}</p>` : ""}
       ${
         visible.length === 0
-          ? `<div class="state"><div class="state-mid"><p>Nenhum item neste filtro.</p></div></div>`
-          : `<section class="queue">${visible.map(renderItem).join("")}</section>`
+          ? `<div class="eg-state-area"><div class="eg-state"><p class="eg-state-text">Nenhum item neste filtro.</p></div></div>`
+          : `<section class="eg-list${ui.switchingTabs ? " is-switching" : ""}">${visible.map(renderItem).join("")}</section>`
       }
-      <div class="queue-footer">
-        <span>${visible.length} ${visible.length === 1 ? "item" : "itens"}</span>
-        <span class="mono">${visible.length} de ${types[ui.type]}</span>
-      </div>
-      ${renderStatusSwitch(counts)}
+      ${renderToast()}
+      ${renderFooter(panel)}
     </section>
   `;
 
+  ui.previousCount = pendingItems.length;
+  ui.enteringIds.clear();
+  ui.switchingTabs = false;
   bind();
 }
 
@@ -459,8 +539,128 @@ async function runSync(): Promise<void> {
     ui.syncing = false;
     ui.scanProgress = null;
     syncGuard.finish();
-    render();
+    await refresh();
   }
+}
+
+function hideToast(): void {
+  ui.toast = null;
+  if (toastTimer !== undefined) {
+    window.clearTimeout(toastTimer);
+    toastTimer = undefined;
+  }
+  render();
+}
+
+function armToastTimer(): void {
+  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    if (toastPaused) {
+      armToastTimer();
+      return;
+    }
+    hideToast();
+  }, UNDO_TOAST_MS);
+}
+
+function showToast(record: UndoRecord): void {
+  ui.toast = record;
+  toastPaused = false;
+  armToastTimer();
+}
+
+async function undoToast(): Promise<void> {
+  const record = ui.toast;
+  if (!record) return;
+  const result = await send<{ state?: PanelState }>({
+    type: "SET_ITEM_STATUS",
+    itemId: record.itemId,
+    status: restoredStatus(record),
+  });
+  if (result.state) ui.panel = result.state;
+  ui.focusedId = record.itemId;
+  hideToast();
+}
+
+async function dismissItem(itemId: string, status: ItemStatus): Promise<void> {
+  const item = ui.panel?.items.find((entry) => entry.id === itemId);
+  if (!item || item.status !== "pending") return;
+  const record = createUndoRecord(itemId, item.status, status);
+  const card = document.querySelector<HTMLElement>(`.eg-item[data-id="${CSS.escape(itemId)}"]`);
+  ui.animating = true;
+
+  if (card && !prefersReducedMotion()) {
+    const height = card.offsetHeight;
+    const siblings: HTMLElement[] = [];
+    for (let el = card.nextElementSibling; el; el = el.nextElementSibling) {
+      if (el instanceof HTMLElement) siblings.push(el);
+    }
+    card.classList.add("is-leaving");
+    await wait(160);
+    card.remove();
+    for (const sibling of siblings) {
+      sibling.style.transform = `translateY(${height}px)`;
+      sibling.style.transition = "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
+    }
+    await wait(16);
+    for (const sibling of siblings) {
+      sibling.style.transform = "translateY(0)";
+    }
+    await wait(200);
+  }
+
+  const result = await send<{ state?: PanelState }>({
+    type: "SET_ITEM_STATUS",
+    itemId,
+    status,
+  });
+  if (result.state) ui.panel = result.state;
+  ui.animating = false;
+  if (record) showToast(record);
+  clearMessages();
+  render();
+}
+
+function openFocusedItem(): void {
+  const item = visiblePending().find((entry) => entry.id === ui.focusedId) ?? visiblePending()[0];
+  if (!item) return;
+  window.open(item.url, "_blank", "noopener,noreferrer");
+}
+
+function keyboardBlocked(): boolean {
+  const panel = ui.panel;
+  if (!panel?.loggedIn) return true;
+  if (shouldPromptMissingHandle(panel)) return true;
+  if (!panel.gateUnlocked) return true;
+  return false;
+}
+
+async function saveHandle(): Promise<void> {
+  const input = document.querySelector<HTMLInputElement>("#handle-input");
+  ui.handleInput = input?.value ?? "";
+  const normalized = normalizeHandle(ui.handleInput);
+  if (!normalized) {
+    ui.handleError = MISSING_HANDLE_ERROR;
+    render();
+    return;
+  }
+  ui.handleError = null;
+  const result = await saveHandleOverrideAndSync({
+    handle: normalized,
+    save: async (value) => {
+      const saved = await send<{ ok: boolean; error?: string; state?: PanelState }>({
+        type: "SET_HANDLE_OVERRIDE",
+        handle: value,
+      });
+      if (saved.state) ui.panel = saved.state;
+      if (!saved.ok) ui.handleError = saved.error ?? MISSING_HANDLE_ERROR;
+      return saved;
+    },
+    sync: async () => {
+      await runSync();
+    },
+  });
+  if (!result.ok) render();
 }
 
 function bind(): void {
@@ -481,36 +681,40 @@ function bind(): void {
     await send({ type: "OPEN_NOTIFICATIONS" });
   });
 
-  document.querySelector("#save-handle")?.addEventListener("click", async () => {
-    const input = document.querySelector<HTMLInputElement>("#handle-input");
-    ui.handleInput = input?.value ?? "";
-    const handle = ui.handleInput.trim();
-    if (!handle) {
-      ui.error = "Handle inválido";
-      render();
-      return;
-    }
-    const result = await saveHandleOverrideAndSync({
-      handle,
-      save: async (value) => {
-        const saved = await send<{ ok: boolean; error?: string; state?: PanelState }>({
-          type: "SET_HANDLE_OVERRIDE",
-          handle: value,
-        });
-        if (saved.state) ui.panel = saved.state;
-        if (!saved.ok) ui.error = saved.error ?? "Não foi possível salvar o handle.";
-        return saved;
-      },
-      sync: async () => {
-        await runSync();
-      },
+  document.querySelectorAll("#open-creator").forEach((node) => {
+    node.addEventListener("click", async () => {
+      await send({ type: "OPEN_CREATOR_PROFILE" });
     });
-    if (!result.ok) render();
+  });
+  document.querySelectorAll("#open-repo").forEach((node) => {
+    node.addEventListener("click", async () => {
+      await send({ type: "OPEN_ENGAGE_REPO" });
+    });
+  });
+
+  document.querySelector("#verify-gate")?.addEventListener("click", async () => {
+    const result = await send<GateVerifyResponse>({ type: "VERIFY_GATE" });
+    if (result.state) ui.panel = result.state;
+    ui.gateNote = result.gateUnlocked ? null : result.note;
+    render();
+  });
+
+  document.querySelector("#handle-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void saveHandle();
+  });
+
+  document.querySelector<HTMLInputElement>("#handle-input")?.addEventListener("input", (event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    ui.handleInput = input.value;
+    const save = document.querySelector<HTMLButtonElement>("#save-handle");
+    if (save) save.disabled = !input.value.trim();
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-type]").forEach((button) => {
     button.addEventListener("click", () => {
       ui.type = button.dataset.type as TypeFilter;
+      ui.switchingTabs = true;
       clearMessages();
       render();
     });
@@ -523,33 +727,85 @@ function bind(): void {
     render();
   });
 
-  document.querySelectorAll<HTMLButtonElement>("[data-status-tab]").forEach((button) => {
-    button.addEventListener("click", () => {
-      ui.status = button.dataset.statusTab as ItemStatus;
-      ui.type = "all";
-      clearMessages();
-      render();
-    });
-  });
-
-  document.querySelectorAll<HTMLElement>(".item").forEach((card) => {
+  document.querySelectorAll<HTMLElement>(".eg-item").forEach((card) => {
     const itemId = card.dataset.id;
     if (!itemId) return;
+    card.addEventListener("click", () => {
+      ui.focusedId = itemId;
+      document.querySelectorAll<HTMLElement>(".eg-item").forEach((node) => {
+        node.dataset.focused = node.dataset.id === itemId ? "true" : "false";
+      });
+    });
     card.querySelectorAll<HTMLButtonElement>("[data-action='status']").forEach((button) => {
-      button.addEventListener("click", async () => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
         const status = button.dataset.status as ItemStatus;
-        const result = await send<{ state?: PanelState }>({
-          type: "SET_ITEM_STATUS",
-          itemId,
-          status,
-        });
-        if (result.state) ui.panel = result.state;
-        clearMessages();
-        render();
+        void dismissItem(itemId, status);
       });
     });
   });
+
+  const toast = document.querySelector<HTMLElement>(".eg-toast");
+  toast?.addEventListener("mouseenter", () => {
+    toastPaused = true;
+  });
+  toast?.addEventListener("mouseleave", () => {
+    toastPaused = false;
+  });
+  toast?.addEventListener("focusin", () => {
+    toastPaused = true;
+  });
+  toast?.addEventListener("focusout", () => {
+    toastPaused = false;
+  });
+  document.querySelector("#undo-toast")?.addEventListener("click", () => {
+    void undoToast();
+  });
 }
+
+document.addEventListener("keydown", (event) => {
+  const action = queueKeyAction(event, {
+    blocked: keyboardBlocked(),
+    toastVisible: Boolean(ui.toast),
+  });
+  if (!action) return;
+  event.preventDefault();
+
+  if (action.type === "undo") {
+    void undoToast();
+    return;
+  }
+  if (action.type === "tab") {
+    ui.type = nextTypeFilter(ui.type, action.delta);
+    ui.switchingTabs = true;
+    render();
+    return;
+  }
+
+  const visible = visiblePending();
+  if (action.type === "move") {
+    const current = visible.findIndex((item) => item.id === ui.focusedId);
+    const next = moveFocusedIndex(current, visible.length, action.delta);
+    ui.focusedId = visible[next]?.id ?? null;
+    render();
+    document.querySelector<HTMLElement>('.eg-item[data-focused="true"]')?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+
+  if (!ui.focusedId) ui.focusedId = visible[0]?.id ?? null;
+  if (!ui.focusedId) return;
+  if (action.type === "open") {
+    openFocusedItem();
+    return;
+  }
+  if (action.type === "replied") {
+    void dismissItem(ui.focusedId, "replied");
+    return;
+  }
+  if (action.type === "ignored") {
+    void dismissItem(ui.focusedId, "ignored");
+  }
+});
 
 chrome.storage.onChanged.addListener((_changes, area) => {
   if (area === "local") void refresh();

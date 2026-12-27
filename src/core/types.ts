@@ -62,6 +62,7 @@ export interface CaptureResult {
   resolvedDmConversationIds: string[];
   oldestVisibleAt: string | null;
   newestVisibleAt: string | null;
+  followingCreator: boolean | null;
 }
 
 export interface AccountState {
@@ -76,6 +77,9 @@ export interface AppMeta {
   lastDetectedHandle: string | null;
   sessionLoggedIn: boolean | null;
   lastNotificationsSyncAt: string | null;
+  followUnlocked: boolean;
+  starUnlocked: boolean;
+  gateUnlockedAt: string | null;
 }
 
 export interface QueueFilters {
@@ -112,6 +116,9 @@ export function emptyMeta(): AppMeta {
     lastDetectedHandle: null,
     sessionLoggedIn: null,
     lastNotificationsSyncAt: null,
+    followUnlocked: false,
+    starUnlocked: false,
+    gateUnlockedAt: null,
   };
 }
 
@@ -129,6 +136,7 @@ export function emptyCaptureResult(
     resolvedDmConversationIds: [],
     oldestVisibleAt: null,
     newestVisibleAt: null,
+    followingCreator: null,
     ...partial,
   };
 }

@@ -42,3 +42,23 @@ export function conversationUrl(conversationId: string): string {
 export function statusUrl(handle: string, tweetId: string): string {
   return `https://x.com/${handle}/status/${tweetId}`;
 }
+
+export function creatorProfileUrl(): string {
+  return "https://x.com/vipoliveiraxyz";
+}
+
+export function engageRepoUrl(): string {
+  return "https://github.com/vipoliveira/engage";
+}
+
+export function isEngageRepoUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || parsed.hostname !== "github.com") return false;
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    return parts[0] === "vipoliveira" && parts[1] === "engage";
+  } catch {
+    return false;
+  }
+}

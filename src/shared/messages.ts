@@ -11,7 +11,12 @@ export type ExtensionMessage =
   | { type: "SET_ITEM_STATUS"; itemId: string; status: ItemStatus }
   | { type: "CAPTURE_RESULT"; payload: CaptureResult }
   | { type: "START_CAPTURE" }
-  | { type: "SCROLL_PAGE" };
+  | { type: "SCROLL_PAGE" }
+  | { type: "OPEN_CREATOR_PROFILE" }
+  | { type: "OPEN_ENGAGE_REPO" }
+  | { type: "VERIFY_GATE" }
+  | { type: "GATE_STAR_RESULT"; starred: boolean; pageUrl: string }
+  | { type: "START_STAR_CHECK" };
 
 export interface PanelState {
   meta: AppMeta;
@@ -23,6 +28,24 @@ export interface PanelState {
   loggedIn: boolean;
   lastNotificationsSyncAt: string | null;
   missingHandle: boolean;
+  followUnlocked: boolean;
+  starUnlocked: boolean;
+  gateUnlocked: boolean;
+  gateUnlockedAt: string | null;
+}
+
+export interface GateVerifyResponse {
+  ok: boolean;
+  followUnlocked: boolean;
+  starUnlocked: boolean;
+  gateUnlocked: boolean;
+  note: string | null;
+  state?: PanelState;
+}
+
+export interface StarCheckResult {
+  starred: boolean;
+  pageUrl: string;
 }
 
 export interface SyncResponse {
