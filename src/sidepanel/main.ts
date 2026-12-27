@@ -1,10 +1,14 @@
 import {
   GATE_COPY,
+  GATE_DONE_LABEL,
   GATE_FOLLOW_CTA,
-  GATE_FOLLOW_STEP,
+  GATE_FOLLOW_SUB,
+  GATE_FOOTER_REPO,
+  GATE_PLAN_PILL,
   GATE_STAR_CTA,
-  GATE_STAR_STEP,
+  GATE_STAR_SUB,
   GATE_TITLE,
+  GATE_TRUST_NOTE,
   GATE_VERIFY_CTA,
   nextIncompleteStep,
 } from "../core/gate";
@@ -14,7 +18,9 @@ import {
   COMPACT_SORT_LABEL,
   EMPTY_SYNC_COPY,
   EMPTY_SYNC_TITLE,
+  EMPTY_VERIFY_CTA,
   INBOX_ZERO_COPY,
+  INBOX_ZERO_TITLE,
   LOGGED_OUT_COPY,
   MISSING_HANDLE_COPY,
   MISSING_HANDLE_ERROR,
@@ -101,7 +107,9 @@ const ICONS = {
   external: `<svg class="i-ext" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 9.8 9.8 4.2"/><path d="M5.2 4.2h4.6v4.6"/></svg>`,
   externalCta: `<svg class="i-ext" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 9.8 9.8 4.2"/><path d="M5.2 4.2h4.6v4.6"/></svg>`,
   check: `<svg class="i-check" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7.4 2.6 2.6 5.4-5.8"/></svg>`,
-  checkSm: `<svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7.4 2.6 2.6 5.4-5.8"/></svg>`,
+  checkSm: `<svg width="11" height="11" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7.4 2.6 2.6 5.4-5.8"/></svg>`,
+  checkMark: `<svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7.4 2.6 2.6 5.4-5.8"/></svg>`,
+  externalSm: `<svg class="i-ext" width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 9.8 9.8 4.2"/><path d="M5.2 4.2h4.6v4.6"/></svg>`,
   chev: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 4.7 2.8 2.8 2.8-2.8"/></svg>`,
   reply: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 2.6 2.1 5.1l2.5 2.5"/><path d="M2.1 5.1h5.3A2.5 2.5 0 0 1 9.9 7.6v1.8"/></svg>`,
   repost: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.4h7.2L7.6 2.8"/><path d="M10 7.6H2.8l1.6 1.6"/></svg>`,
@@ -234,7 +242,7 @@ function progressMode(): { active: boolean; mode: "indeterminate" | "determinate
   return { active: true, mode: "indeterminate", width: "30%" };
 }
 
-function renderHeader(pending: number, showSort: boolean, showRefresh = true): string {
+function renderHeader(pending: number, showSort: boolean, showRefresh = true, planPill = false): string {
   const progress = progressMode();
   const roll = pending !== ui.previousCount && pending > 0 ? " eg-roll" : "";
   return `
@@ -244,6 +252,11 @@ function renderHeader(pending: number, showSort: boolean, showRefresh = true): s
         <span class="eg-count${roll}" data-zero="${pending > 0 ? "false" : "true"}">${pending > 0 ? pending : ""}</span>
       </div>
       <div class="eg-header-actions">
+        ${
+          planPill
+            ? `<span class="eg-plan-pill">${escapeHtml(GATE_PLAN_PILL)}</span>`
+            : ""
+        }
         ${
           showSort
             ? `<button type="button" class="eg-ghost" id="sort" title="${escapeHtml(SORT_TITLE[ui.sort])}">${escapeHtml(COMPACT_SORT_LABEL[ui.sort])} ${ICONS.chev}</button>`
@@ -315,14 +328,13 @@ function renderToast(): string {
 
 function renderStateShell(options: {
   panel: PanelState | null;
-  icon: string;
   title: string;
   text: string;
   actions: string;
   extra?: string;
+  art?: string;
   showTabs?: boolean;
   showRefresh?: boolean;
-  gateIcon?: boolean;
 }): string {
   const types = { all: 0, reply: 0, repost: 0, dm: 0 };
   return `
@@ -331,7 +343,7 @@ function renderStateShell(options: {
       ${options.showTabs ? renderTabs(types) : ""}
       <div class="eg-state-area">
         <div class="eg-state">
-          <div class="eg-state-icon${options.gateIcon ? " is-gate" : ""}">${options.icon}</div>
+          ${options.art ? `<img class="eg-art" src="${escapeHtml(options.art)}" alt="">` : ""}
           <h1 class="eg-state-title">${escapeHtml(options.title)}</h1>
           <p class="eg-state-text">${escapeHtml(options.text)}</p>
           ${options.extra ?? ""}
@@ -346,7 +358,6 @@ function renderStateShell(options: {
 function renderLoggedOut(panel: PanelState | null): string {
   return renderStateShell({
     panel,
-    icon: ICONS.lock,
     title: "Você não está logado no X",
     text: LOGGED_OUT_COPY,
     actions: `<button type="button" class="eg-cta eg-cta-primary" id="open-x">Abrir x.com ${ICONS.externalCta}</button>`,
@@ -362,7 +373,6 @@ function renderHandlePrompt(panel: PanelState | null): string {
       ${renderHeader(0, false, false)}
       <div class="eg-state-area">
         <div class="eg-state">
-          <div class="eg-state-icon">${ICONS.at}</div>
           <h1 class="eg-state-title">${escapeHtml(MISSING_HANDLE_PROMPT)}</h1>
           <p class="eg-state-text">${escapeHtml(MISSING_HANDLE_COPY)}</p>
           <form class="eg-handle-form" id="handle-form">
@@ -380,6 +390,43 @@ function renderHandlePrompt(panel: PanelState | null): string {
   `;
 }
 
+function gateStepState(done: boolean, active: boolean): string {
+  if (done) return "is-done";
+  if (active) return "is-active";
+  return "is-pending";
+}
+
+function renderGateStep(options: {
+  index: number;
+  done: boolean;
+  active: boolean;
+  titleHtml: string;
+  subtitle: string;
+  actionId: string;
+  actionLabel: string;
+}): string {
+  const state = gateStepState(options.done, options.active);
+  const mark = options.done ? ICONS.checkMark : String(options.index);
+  const trailing = options.done
+    ? `<span class="eg-done-pill">${ICONS.checkSm}${escapeHtml(GATE_DONE_LABEL)}</span>`
+    : "";
+  const body = options.done
+    ? `<span class="eg-step-title">${options.titleHtml}</span>`
+    : `<span class="eg-step-title">${options.titleHtml}</span>
+            <span class="eg-step-row">
+              <span class="eg-step-sub">${escapeHtml(options.subtitle)}</span>
+              <button type="button" class="eg-step-btn" id="${options.actionId}">${escapeHtml(options.actionLabel)} ${ICONS.externalSm}</button>
+            </span>`;
+  return `
+        <li class="eg-step ${state}">
+          <span class="eg-step-mark" aria-hidden="true">${mark}</span>
+          <span class="eg-step-body">
+            ${body}
+          </span>
+          ${trailing}
+        </li>`;
+}
+
 function renderGate(panel: PanelState): string {
   const snapshot = {
     followUnlocked: panel.followUnlocked,
@@ -389,61 +436,74 @@ function renderGate(panel: PanelState): string {
     unlocked: panel.gateUnlocked,
   };
   const next = nextIncompleteStep(snapshot);
-  const primary =
-    next === "star"
-      ? `<button type="button" class="eg-cta eg-cta-primary" id="open-repo">${escapeHtml(GATE_STAR_CTA)} ${ICONS.externalCta}</button>`
-      : `<button type="button" class="eg-cta eg-cta-primary" id="open-creator">${escapeHtml(GATE_FOLLOW_CTA)} ${ICONS.externalCta}</button>`;
-  return renderStateShell({
-    panel,
-    icon: ICONS.follow,
-    title: GATE_TITLE,
-    text: GATE_COPY,
-    gateIcon: true,
-    extra: `
-      <ul class="eg-checklist">
-        <li>
-          <button type="button" class="eg-check-item" id="open-creator" data-done="${panel.followUnlocked ? "true" : "false"}">
-            <span class="eg-check-mark">${panel.followUnlocked ? ICONS.checkSm : ""}</span>
-            <span>${escapeHtml(GATE_FOLLOW_STEP)}</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" class="eg-check-item" id="open-repo" data-done="${panel.starUnlocked ? "true" : "false"}">
-            <span class="eg-check-mark">${panel.starUnlocked ? ICONS.checkSm : ""}</span>
-            <span>${escapeHtml(GATE_STAR_STEP)}</span>
-          </button>
-        </li>
-      </ul>
-      ${ui.gateNote ? `<p class="eg-gate-note">${escapeHtml(ui.gateNote)}</p>` : ""}
-    `,
-    actions: `${primary}<button type="button" class="eg-ghost" id="verify-gate">${escapeHtml(GATE_VERIFY_CTA)}</button>`,
-    showRefresh: false,
-  });
+  const doneCount = Number(panel.followUnlocked) + Number(panel.starUnlocked);
+  const bothDone = doneCount === 2;
+  return `
+    <section class="eg-panel">
+      ${renderHeader(0, false, false, true)}
+      <div class="eg-unlock-area">
+        <div class="eg-unlock">
+          <img class="eg-art" src="assets/antique-key.png" alt="">
+          <h1>${escapeHtml(GATE_TITLE)}</h1>
+          <p class="eg-unlock-sub">${escapeHtml(GATE_COPY)}</p>
+          <ol class="eg-steps" aria-label="Passos para desbloquear">
+            ${renderGateStep({
+              index: 1,
+              done: panel.followUnlocked,
+              active: next === "follow",
+              titleHtml: `Seguir <span class="mono">@vipoliveiraxyz</span> no X`,
+              subtitle: GATE_FOLLOW_SUB,
+              actionId: "open-creator",
+              actionLabel: GATE_FOLLOW_CTA,
+            })}
+            ${renderGateStep({
+              index: 2,
+              done: panel.starUnlocked,
+              active: next === "star",
+              titleHtml: `Dar star em <span class="mono">vipoliveira/engage</span>`,
+              subtitle: GATE_STAR_SUB,
+              actionId: "open-repo",
+              actionLabel: GATE_STAR_CTA,
+            })}
+          </ol>
+          <button type="button" class="eg-cta ${bothDone ? "eg-cta-primary" : "eg-cta-secondary"} eg-unlock-cta" id="verify-gate">${escapeHtml(GATE_VERIFY_CTA)}</button>
+          <p class="eg-unlock-note">${escapeHtml(GATE_TRUST_NOTE)}</p>
+          ${ui.gateNote ? `<p class="eg-gate-note">${escapeHtml(ui.gateNote)}</p>` : ""}
+        </div>
+      </div>
+      <footer class="eg-footer">
+        <span class="status">${doneCount} de 2 concluídos</span>
+        <span class="handle">${escapeHtml(GATE_FOOTER_REPO)}</span>
+      </footer>
+    </section>
+  `;
 }
 
 function renderNeedsNotifications(panel: PanelState): string {
   return renderStateShell({
     panel,
-    icon: ICONS.syncState,
+    art: "assets/laurel-crown.png",
     title: EMPTY_SYNC_TITLE,
     text: EMPTY_SYNC_COPY,
     showTabs: true,
     actions: `
       <button type="button" class="eg-cta eg-cta-primary" id="open-notifications">Abrir notificações no X ${ICONS.externalCta}</button>
-      <button type="button" class="eg-ghost" id="sync">${ICONS.refreshSm}Verificar novamente</button>
+      <button type="button" class="eg-textlink" id="sync">${escapeHtml(EMPTY_VERIFY_CTA)}</button>
     `,
   });
 }
 
 function renderInboxZero(panel: PanelState): string {
-  const handle = panel.activeHandle ? displayHandle(panel.activeHandle) : "@conta";
   return renderStateShell({
     panel,
-    icon: ICONS.inbox,
-    title: "Inbox zero",
-    text: INBOX_ZERO_COPY(handle),
+    art: "assets/laurel-crown.png",
+    title: INBOX_ZERO_TITLE,
+    text: INBOX_ZERO_COPY,
     showTabs: true,
-    actions: `<button type="button" class="eg-ghost" id="sync">${ICONS.refreshSm}Verificar novamente</button>`,
+    actions: `
+      <button type="button" class="eg-cta eg-cta-primary" id="open-notifications">Abrir notificações no X ${ICONS.externalCta}</button>
+      <button type="button" class="eg-textlink" id="sync">${escapeHtml(EMPTY_VERIFY_CTA)}</button>
+    `,
   });
 }
 

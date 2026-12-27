@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  GATE_COPY,
+  GATE_STAR_STEP,
+  GATE_TITLE,
+  GATE_VERIFY_CTA,
   applyFollowUnlock,
   applyOwnerBypass,
   applyStarUnlock,
@@ -10,6 +14,13 @@ import { AccountStore, MemoryStorageAdapter } from "../src/core/storage";
 import { emptyMeta } from "../src/core/types";
 
 describe("free unlock gate", () => {
+  it("uses the v3 unlock copy without changing the two-step gate", () => {
+    expect(GATE_TITLE).toBe("Desbloqueie o Engage grátis");
+    expect(GATE_COPY).toBe("Dois passos rápidos para liberar a fila completa sem custo de API.");
+    expect(GATE_STAR_STEP).toBe("Dar star em vipoliveira/engage");
+    expect(GATE_VERIFY_CTA).toBe("Verificar e liberar");
+  });
+
   it("starts locked until both steps are complete", () => {
     const meta = emptyMeta();
     expect(isGateUnlocked(meta, "outra_conta")).toBe(false);

@@ -8,14 +8,20 @@ export const GATE_REPO_NAME = "engage";
 export const GATE_REPO_URL = "https://github.com/vipoliveira/engage";
 export const GATE_REPO_HOST_MATCH = "https://github.com/vipoliveira/engage*";
 
-export const GATE_TITLE = "Libere o Engage";
+export const GATE_TITLE = "Desbloqueie o Engage grátis";
 export const GATE_COPY =
-  "O Engage é gratuito. Siga @vipoliveiraxyz no X e dê uma estrela em vipoliveira/engage para liberar sua fila de pendências.";
+  "Dois passos rápidos para liberar a fila completa sem custo de API.";
 export const GATE_FOLLOW_STEP = "Seguir @vipoliveiraxyz no X";
-export const GATE_STAR_STEP = "Dar estrela em vipoliveira/engage no GitHub";
-export const GATE_FOLLOW_CTA = "Seguir @vipoliveiraxyz";
-export const GATE_STAR_CTA = "Dar estrela no GitHub";
-export const GATE_VERIFY_CTA = "Já concluí, verificar";
+export const GATE_STAR_STEP = "Dar star em vipoliveira/engage";
+export const GATE_FOLLOW_SUB = "Perfil oficial no X";
+export const GATE_STAR_SUB = "Repositório oficial no GitHub";
+export const GATE_FOLLOW_CTA = "Abrir perfil";
+export const GATE_STAR_CTA = "Abrir GitHub";
+export const GATE_VERIFY_CTA = "Verificar e liberar";
+export const GATE_TRUST_NOTE = "Sem senha nem chave. Tudo roda na sua sessão do Chrome.";
+export const GATE_PLAN_PILL = "Grátis";
+export const GATE_FOOTER_REPO = "vipoliveira/engage";
+export const GATE_DONE_LABEL = "Concluído";
 export const GATE_VERIFY_PENDING_NOTE =
   "Ainda não confirmamos os dois passos. Abra o perfil e o repositório, conclua e verifique de novo.";
 export const GATE_FOLLOW_PENDING_NOTE =

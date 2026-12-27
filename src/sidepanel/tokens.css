@@ -1,4 +1,4 @@
-/* Engage v2 — Side Panel · paper + ink tokens
+/* Engage v3. Side Panel. Galeria Editorial Clássica.
    Fontes empacotadas em ./fonts/, sem CDN. Painel responsivo à largura real do Side Panel. */
 
 @font-face {
@@ -29,11 +29,21 @@
   font-style: normal;
   font-display: swap;
 }
+@font-face {
+  font-family: 'Instrument Serif';
+  src: url('./fonts/InstrumentSerif-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
-  --eg-canvas: #FAFAF9;
+  --eg-canvas: #FFFFFF;
+  --eg-gallery: #FFFFFF;
+  --eg-paper: #FAFAF9;
   --eg-surface: #FFFFFF;
   --eg-track: #F2F2F0;
+  --eg-seg-track: #F4F4F2;
   --eg-row-hover: #F4F4F2;
   --eg-ink: #141413;
   --eg-ink-hover: #2A2A28;
@@ -47,6 +57,7 @@
   --eg-line: rgba(20, 20, 19, 0.08);
   --eg-line-strong: rgba(20, 20, 19, 0.12);
   --eg-line-input: rgba(20, 20, 19, 0.14);
+  --eg-step-line: rgba(20, 20, 19, 0.10);
   --eg-toast-action: rgba(255, 255, 255, 0.10);
   --eg-toast-action-hover: rgba(255, 255, 255, 0.18);
 
@@ -59,8 +70,10 @@
 
   --eg-font-sans: 'Switzer', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --eg-font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --eg-font-display: 'Instrument Serif', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
   --eg-track-title: -0.025em;
   --eg-track-wordmark: -0.02em;
+  --eg-track-display: -0.01em;
 
   --eg-gutter: 16px;
   --eg-header-h: 48px;
