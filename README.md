@@ -1,4 +1,4 @@
-# Engaje
+# Engage
 
 Extensão Chrome (Manifest V3) para listar e fazer a triagem de replies/comentários e reposts ainda não respondidos no X, com captura 100% local e sem custo de API.
 

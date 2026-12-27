@@ -140,7 +140,7 @@ function renderLoggedOut(panel: PanelState | null): string {
       <header class="header">
         <div class="header-row">
           <div class="brand">
-            <h1 class="wordmark">Engaje</h1>
+            <h1 class="wordmark">Engage</h1>
             <span class="count">—</span>
           </div>
         </div>
@@ -149,11 +149,11 @@ function renderLoggedOut(panel: PanelState | null): string {
         <div class="state-mid">
           <div class="state-mark lock">${ICONS.lock}</div>
           <h2>Você não está logado no X</h2>
-          <p>O Engaje lê seus replies e reposts pela sessão aberta no x.com deste navegador. Entre na sua conta para carregar a fila.</p>
+          <p>O Engage lê seus replies e reposts pela sessão aberta no x.com deste navegador. Entre na sua conta para carregar a fila.</p>
           <div class="state-row">
             <button type="button" class="btn btn-primary" id="open-x">Abrir x.com ${ICONS.external}</button>
           </div>
-          <p class="state-note">Nada é enviado em seu nome. O Engaje só lê a fila e abre o post para você responder.</p>
+          <p class="state-note">Nada é enviado em seu nome. O Engage só lê a fila e abre o post para você responder.</p>
           ${
             panel?.activeHandle
               ? ""
@@ -203,7 +203,7 @@ function renderHeader(
     <header class="header">
       <div class="header-row">
         <div class="brand">
-          <h1 class="wordmark">Engaje</h1>
+          <h1 class="wordmark">Engage</h1>
           <span class="count">
             ${pending > 0 ? `<span class="dot"></span>` : ""}
             <strong>${pending}</strong>
@@ -271,7 +271,7 @@ function render(): void {
         <header class="header">
           <div class="header-row">
             <div class="brand">
-              <h1 class="wordmark">Engaje</h1>
+              <h1 class="wordmark">Engage</h1>
               <span class="count">—</span>
             </div>
           </div>
@@ -279,7 +279,7 @@ function render(): void {
         <div class="state">
           <div class="state-mid">
             <h2>Informe o @ da conta</h2>
-            <p>O Engaje não detectou o handle logado. Salve o @ para isolar a fila desta conta.</p>
+            <p>O Engage não detectou o handle logado. Salve o @ para isolar a fila desta conta.</p>
             <div class="handle-fallback">
               <input id="handle-input" value="${escapeHtml(ui.handleInput)}" placeholder="vipoliveiraxyz" />
               <button type="button" class="btn btn-secondary" id="save-handle">Salvar @</button>

@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Engaje",
+  "name": "Engage",
   "version": "0.1.0",
   "description": "Lista e faz a triagem local de replies e reposts não respondidos no X.",
   "permissions": ["sidePanel", "storage", "activeTab", "tabs"],
@@ -9,7 +9,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Engaje",
+    "default_title": "Engage",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png"
