@@ -17,6 +17,7 @@ export interface ParsedTweet {
   inReplyToHandle: string | null;
   conversationId: string | null;
   isRepost: boolean;
+  isPinned: boolean;
   reposterHandle: string | null;
   reposterName: string | null;
 }
@@ -24,8 +25,48 @@ export interface ParsedTweet {
 const REPOST_CONTEXT =
   /\b(reposted|repostou|repostaram|reposted your|repostou seu)\b/i;
 
+const PINNED_CONTEXT = /\b(pinned|fixado)\b/i;
+
+const REPLY_TARGET_LINE = /^(replying to|em resposta a|respondendo a)\b/i;
+const REPLY_TARGET_INLINE =
+  /(?:replying to|em resposta a|respondendo a)\s+@([A-Za-z0-9_]{1,15})/i;
+
+function isQuoteCard(element: Element): boolean {
+  if (element.getAttribute("data-testid") === "quoteTweet") return true;
+  if (element.getAttribute("role") !== "link") return false;
+  if (
+    element.matches("a[href*='/status/']") &&
+    !element.querySelector('[data-testid="User-Name"], [data-testid="tweetText"], article')
+  ) {
+    return false;
+  }
+  return Boolean(
+    element.querySelector('[data-testid="User-Name"]') ||
+      element.querySelector('[data-testid="tweetText"]') ||
+      element.querySelector("article"),
+  );
+}
+
+export function isInsideNestedQuote(article: Element, node: Element): boolean {
+  let current: Element | null = node;
+  while (current && current !== article) {
+    if (current !== node && current.matches('article[data-testid="tweet"]')) return true;
+    if (isQuoteCard(current)) return true;
+    current = current.parentElement;
+  }
+  return false;
+}
+
+function outerMatches(article: Element, selector: string): Element[] {
+  return queryAll(article, selector).filter((node) => !isInsideNestedQuote(article, node));
+}
+
+function outerQuery(article: Element, selector: string): Element | null {
+  return outerMatches(article, selector)[0] ?? null;
+}
+
 function parseUserName(article: Element): { handle: string | null; name: string } {
-  const userName = article.querySelector('[data-testid="User-Name"]');
+  const userName = outerQuery(article, '[data-testid="User-Name"]');
   if (!userName) return { handle: null, name: "" };
 
   const links = queryAll(userName, "a[href]");
@@ -57,13 +98,15 @@ function parseUserName(article: Element): { handle: string | null; name: string 
 }
 
 function parseStatusLink(article: Element): { handle: string; tweetId: string; href: string } | null {
-  const timeLink = article.querySelector("time")?.closest("a");
-  const fromTime = parseStatusHref(timeLink?.getAttribute("href"));
-  if (fromTime && timeLink) {
-    return { ...fromTime, href: timeLink.getAttribute("href") ?? "" };
+  const timeLink = outerQuery(article, "time")?.closest("a");
+  if (timeLink && !isInsideNestedQuote(article, timeLink)) {
+    const fromTime = parseStatusHref(timeLink.getAttribute("href"));
+    if (fromTime) {
+      return { ...fromTime, href: timeLink.getAttribute("href") ?? "" };
+    }
   }
 
-  for (const link of queryAll(article, 'a[href*="/status/"]')) {
+  for (const link of outerMatches(article, 'a[href*="/status/"]')) {
     const parsed = parseStatusHref(link.getAttribute("href"));
     if (parsed) {
       return { ...parsed, href: link.getAttribute("href") ?? "" };
@@ -73,12 +116,12 @@ function parseStatusLink(article: Element): { handle: string; tweetId: string; h
 }
 
 function parseReplyTarget(article: Element): string | null {
-  const replyLine = queryAll(article, "div, span").find((node) =>
-    /^(replying to|em resposta a)\b/i.test(textOf(node)),
+  const replyLine = outerMatches(article, "div, span").find((node) =>
+    REPLY_TARGET_LINE.test(textOf(node)),
   );
   if (!replyLine) {
     const articleText = textOf(article);
-    const match = /(?:replying to|em resposta a)\s+@([A-Za-z0-9_]{1,15})/i.exec(articleText);
+    const match = REPLY_TARGET_INLINE.exec(articleText);
     return normalizeHandle(match?.[1] ?? null);
   }
 
@@ -89,15 +132,32 @@ function parseReplyTarget(article: Element): string | null {
   return normalizeHandle(match?.[1] ?? null);
 }
 
+function socialContextNode(article: Element): Element | null {
+  const own = outerQuery(article, '[data-testid="socialContext"]');
+  if (own) return own;
+
+  const parent = article.parentElement;
+  if (!parent) return null;
+
+  for (const context of queryAll(parent, '[data-testid="socialContext"]')) {
+    if (context.closest('article[data-testid="tweet"]')) continue;
+    return context;
+  }
+  return null;
+}
+
+export function isPinnedTweetArticle(article: Element): boolean {
+  const context = socialContextNode(article);
+  if (!context) return false;
+  return PINNED_CONTEXT.test(textOf(context));
+}
+
 function parseSocialContext(article: Element): {
   isRepost: boolean;
   handle: string | null;
   name: string | null;
 } {
-  const context =
-    article.querySelector('[data-testid="socialContext"]') ??
-    article.parentElement?.querySelector('[data-testid="socialContext"]') ??
-    null;
+  const context = socialContextNode(article);
   if (!context) {
     return { isRepost: false, handle: null, name: null };
   }
@@ -121,8 +181,8 @@ export function parseTweetArticle(
   const user = parseUserName(article);
   if (!status || !user.handle) return null;
 
-  const time = article.querySelector("time")?.getAttribute("datetime") ?? "";
-  const excerpt = textOf(article.querySelector('[data-testid="tweetText"]'));
+  const time = outerQuery(article, "time")?.getAttribute("datetime") ?? "";
+  const excerpt = textOf(outerQuery(article, '[data-testid="tweetText"]'));
   const social = parseSocialContext(article);
 
   return {
@@ -135,11 +195,15 @@ export function parseTweetArticle(
     inReplyToHandle: parseReplyTarget(article),
     conversationId,
     isRepost: social.isRepost,
+    isPinned: isPinnedTweetArticle(article),
     reposterHandle: social.handle,
     reposterName: social.name,
   };
 }
 
 export function collectTweetArticles(root: ParentNode): Element[] {
-  return queryAll(root, 'article[data-testid="tweet"]');
+  return queryAll(root, 'article[data-testid="tweet"]').filter((article) => {
+    const parentTweet = article.parentElement?.closest('article[data-testid="tweet"]');
+    return !parentTweet;
+  });
 }

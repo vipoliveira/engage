@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyAccountState } from "../src/core/types";
-import { mergeCapture, setItemStatus } from "../src/core/triage";
+import { mergeCapture, ownerReplyResolvesItem, setItemStatus } from "../src/core/triage";
+import type { OwnerReplySignal, QueueItem } from "../src/core/types";
 import { captureResult, replyItem } from "./helpers";
 
 describe("unreplied detection", () => {
@@ -125,5 +126,136 @@ describe("deduplication", () => {
     expect(item?.excerpt).toBe("Texto atualizado no X");
     expect(item?.authorName).toBe("Marina L.");
     expect(item?.firstSeenAt).toBe("2026-12-22T12:00:00.000Z");
+  });
+});
+
+describe("ownerReplyResolvesItem chronology", () => {
+  const pendingComment: QueueItem = {
+    id: "reply:1900000000000000402",
+    type: "reply",
+    status: "pending",
+    authorHandle: "marina_leitora",
+    authorName: "Marina Leitora",
+    excerpt: "Segundo comentário depois da primeira resposta.",
+    tweetId: "1900000000000000402",
+    conversationId: "1900000000000000100",
+    inReplyToTweetId: "1900000000000000100",
+    url: "https://x.com/marina_leitora/status/1900000000000000402",
+    createdAt: "2026-12-26T18:00:00.000Z",
+    firstSeenAt: "2026-12-26T18:05:00.000Z",
+    lastSeenAt: "2026-12-26T18:05:00.000Z",
+    statusUpdatedAt: null,
+    unreadCount: null,
+  };
+
+  const olderOwnerReply: OwnerReplySignal = {
+    tweetId: "1900000000000000401",
+    inReplyToTweetId: null,
+    inReplyToHandle: "marina_leitora",
+    conversationId: "1900000000000000100",
+    createdAt: "2026-12-26T12:00:00.000Z",
+  };
+
+  const newerOwnerReply: OwnerReplySignal = {
+    tweetId: "1900000000000000403",
+    inReplyToTweetId: null,
+    inReplyToHandle: "marina_leitora",
+    conversationId: "1900000000000000100",
+    createdAt: "2026-12-26T19:00:00.000Z",
+  };
+
+  it("does not resolve a newer comment from an older owner reply in the same thread", () => {
+    expect(ownerReplyResolvesItem(pendingComment, olderOwnerReply)).toBe(false);
+
+    const pending = mergeCapture(
+      emptyAccountState("vipoliveiraxyz"),
+      captureResult({
+        items: [
+          replyItem({
+            tweetId: pendingComment.tweetId,
+            conversationId: pendingComment.conversationId,
+            inReplyToTweetId: pendingComment.inReplyToTweetId,
+            url: pendingComment.url,
+            createdAt: pendingComment.createdAt,
+            excerpt: pendingComment.excerpt,
+          }),
+        ],
+      }),
+    );
+    const afterOlderReply = mergeCapture(
+      pending,
+      captureResult({
+        items: [],
+        ownerReplies: [olderOwnerReply],
+        capturedAt: "2026-12-26T18:10:00.000Z",
+      }),
+    );
+    expect(afterOlderReply.items["reply:1900000000000000402"]?.status).toBe("pending");
+  });
+
+  it("resolves a pending comment when the owner reply is strictly newer", () => {
+    expect(ownerReplyResolvesItem(pendingComment, newerOwnerReply)).toBe(true);
+
+    const pending = mergeCapture(
+      emptyAccountState("vipoliveiraxyz"),
+      captureResult({
+        items: [
+          replyItem({
+            tweetId: pendingComment.tweetId,
+            conversationId: pendingComment.conversationId,
+            inReplyToTweetId: pendingComment.inReplyToTweetId,
+            url: pendingComment.url,
+            createdAt: pendingComment.createdAt,
+          }),
+        ],
+      }),
+    );
+    const afterNewerReply = mergeCapture(
+      pending,
+      captureResult({
+        items: [],
+        ownerReplies: [newerOwnerReply],
+        capturedAt: "2026-12-26T19:05:00.000Z",
+      }),
+    );
+    expect(afterNewerReply.items["reply:1900000000000000402"]?.status).toBe("replied");
+  });
+
+  it("falls back to createdAt when tweet IDs are not both numeric", () => {
+    const item: QueueItem = { ...pendingComment, tweetId: "comment-b", id: "reply:comment-b" };
+    expect(
+      ownerReplyResolvesItem(item, {
+        ...olderOwnerReply,
+        tweetId: "reply-a",
+      }),
+    ).toBe(false);
+    expect(
+      ownerReplyResolvesItem(item, {
+        ...newerOwnerReply,
+        tweetId: "reply-c",
+      }),
+    ).toBe(true);
+  });
+
+  it("does not resolve when neither IDs nor timestamps prove the owner replied later", () => {
+    const item: QueueItem = { ...pendingComment, tweetId: "comment-b", createdAt: "" };
+    expect(
+      ownerReplyResolvesItem(item, {
+        tweetId: "reply-a",
+        inReplyToTweetId: null,
+        inReplyToHandle: "marina_leitora",
+        conversationId: "1900000000000000100",
+        createdAt: null,
+      }),
+    ).toBe(false);
+    expect(
+      ownerReplyResolvesItem(item, {
+        tweetId: "reply-a",
+        inReplyToTweetId: "comment-b",
+        inReplyToHandle: "marina_leitora",
+        conversationId: "1900000000000000100",
+        createdAt: null,
+      }),
+    ).toBe(true);
   });
 });

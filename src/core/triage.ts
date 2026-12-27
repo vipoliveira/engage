@@ -63,11 +63,34 @@ function createPendingItem(incoming: CapturedItem, nowIso: string): QueueItem {
   };
 }
 
+function isNumericTweetId(value: string | null | undefined): value is string {
+  return Boolean(value && /^\d+$/.test(value));
+}
+
+function ownerReplyIsStrictlyNewer(item: QueueItem, reply: OwnerReplySignal): boolean | null {
+  if (isNumericTweetId(reply.tweetId) && isNumericTweetId(item.tweetId)) {
+    return BigInt(reply.tweetId) > BigInt(item.tweetId);
+  }
+
+  const replyMs = reply.createdAt ? Date.parse(reply.createdAt) : Number.NaN;
+  const itemMs = item.createdAt ? Date.parse(item.createdAt) : Number.NaN;
+  if (!Number.isNaN(replyMs) && !Number.isNaN(itemMs)) {
+    return replyMs > itemMs;
+  }
+
+  return null;
+}
+
 export function ownerReplyResolvesItem(item: QueueItem, reply: OwnerReplySignal): boolean {
   if (item.type === "dm") return false;
 
-  if (reply.inReplyToTweetId && reply.inReplyToTweetId === item.tweetId) {
+  const explicitTarget = Boolean(reply.inReplyToTweetId && reply.inReplyToTweetId === item.tweetId);
+  if (explicitTarget) {
     return true;
+  }
+
+  if (ownerReplyIsStrictlyNewer(item, reply) !== true) {
+    return false;
   }
 
   if (item.type === "reply" && reply.conversationId && reply.conversationId === item.tweetId) {
