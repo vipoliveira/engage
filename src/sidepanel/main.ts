@@ -15,6 +15,12 @@ import {
 import { displayHandle, normalizeHandle } from "../core/handles";
 import { moveFocusedIndex, nextTypeFilter, queueKeyAction } from "../core/keyboard";
 import {
+  EXCERPT_LESS_LABEL,
+  EXCERPT_MORE_LABEL,
+  syncExcerptToggle,
+  syncExcerptToggles,
+} from "./excerpt";
+import {
   COMPACT_SORT_LABEL,
   EMPTY_SYNC_COPY,
   EMPTY_SYNC_TITLE,
@@ -73,6 +79,7 @@ interface UiState {
   previousCount: number;
   switchingTabs: boolean;
   animating: boolean;
+  expandedIds: Set<string>;
 }
 
 const ui: UiState = {
@@ -94,12 +101,14 @@ const ui: UiState = {
   previousCount: 0,
   switchingTabs: false,
   animating: false,
+  expandedIds: new Set(),
 };
 
 const syncGuard = createSyncGuard();
 const app = document.querySelector<HTMLDivElement>("#app");
 let toastTimer: number | undefined;
 let toastPaused = false;
+let excerptObserver: ResizeObserver | null = null;
 
 const ICONS = {
   refresh: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.2v2.9h-2.9"/></svg>`,
@@ -177,27 +186,25 @@ function itemTypeLabel(type: QueueItem["type"]): string {
   return "DM";
 }
 
-function itemBody(item: QueueItem): { context: string | null; text: string; muted: boolean; clamp: boolean } {
+function itemBody(item: QueueItem): { context: string | null; text: string; muted: boolean } {
   if (item.type === "dm") {
     const mediaOnly = !item.excerpt.trim() || item.excerpt === DM_MEDIA_FALLBACK;
     return {
       context: dmUnreadSubline(item.unreadCount),
       text: mediaOnly ? DM_MEDIA_FALLBACK : item.excerpt,
       muted: mediaOnly,
-      clamp: true,
     };
   }
   if (item.type === "quote") {
     if (!item.excerpt.trim()) {
-      return { context: null, text: "Citou seu post.", muted: true, clamp: false };
+      return { context: null, text: "Citou seu post.", muted: true };
     }
-    return { context: null, text: item.excerpt, muted: false, clamp: false };
+    return { context: null, text: item.excerpt, muted: false };
   }
   return {
     context: null,
     text: item.excerpt || "Sem texto capturado.",
     muted: false,
-    clamp: false,
   };
 }
 
@@ -210,11 +217,17 @@ function visiblePending(): QueueItem[] {
   });
 }
 
+function excerptDomId(itemId: string): string {
+  return `eg-excerpt-${itemId}`;
+}
+
 function renderItem(item: QueueItem, index: number): string {
   const body = itemBody(item);
   const old = isQueueAgeOld(item.createdAt);
   const entering = ui.enteringIds.has(item.id);
   const focused = ui.focusedId === item.id;
+  const expanded = ui.expandedIds.has(item.id);
+  const excerptId = excerptDomId(item.id);
   return `
     <article class="eg-item${entering ? " is-entering" : ""}" data-id="${escapeHtml(item.id)}"${focused ? ' data-focused="true"' : ""}${entering ? ` style="--eg-i:${Math.min(index, 4)}"` : ""}>
       <div class="eg-meta">
@@ -224,7 +237,8 @@ function renderItem(item: QueueItem, index: number): string {
         <span class="eg-age">${old ? `<i class="eg-dot" title="Em aberto há 1 dia ou mais"></i>` : ""}${escapeHtml(formatQueueAge(item.createdAt))}</span>
       </div>
       ${body.context ? `<div class="eg-ctx">${escapeHtml(body.context)}</div>` : ""}
-      <div class="eg-text${body.muted ? " is-muted" : ""}${body.clamp ? " is-clamp" : ""}">${escapeHtml(body.text)}</div>
+      <div class="eg-text${body.muted ? " is-muted" : ""}${expanded ? "" : " is-clamp"}" id="${escapeHtml(excerptId)}">${escapeHtml(body.text)}</div>
+      <button type="button" class="eg-excerpt-toggle" data-action="excerpt" aria-expanded="${expanded ? "true" : "false"}" aria-controls="${escapeHtml(excerptId)}" hidden>${expanded ? EXCERPT_LESS_LABEL : EXCERPT_MORE_LABEL}</button>
       <div class="eg-actions">
         <a class="eg-btn eg-btn-primary" href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">Abrir no X ${ICONS.external}</a>
         <button type="button" class="eg-btn eg-btn-secondary" data-action="status" data-status="replied">${ICONS.check}Respondido</button>
@@ -232,6 +246,47 @@ function renderItem(item: QueueItem, index: number): string {
       </div>
     </article>
   `;
+}
+
+function pruneExpandedIds(visible: QueueItem[]): void {
+  const visibleIds = new Set(visible.map((item) => item.id));
+  for (const id of ui.expandedIds) {
+    if (!visibleIds.has(id)) ui.expandedIds.delete(id);
+  }
+}
+
+function refreshExcerptLayout(): void {
+  if (!app) return;
+  syncExcerptToggles(app, ui.expandedIds);
+}
+
+function observeExcerptLayout(): void {
+  excerptObserver?.disconnect();
+  if (typeof ResizeObserver === "undefined") return;
+  excerptObserver = new ResizeObserver(() => {
+    refreshExcerptLayout();
+  });
+  const list = document.querySelector(".eg-list");
+  if (list) excerptObserver.observe(list);
+  document.querySelectorAll(".eg-text").forEach((node) => {
+    excerptObserver?.observe(node);
+  });
+}
+
+function findCard(itemId: string): HTMLElement | null {
+  return (
+    [...document.querySelectorAll<HTMLElement>(".eg-item")].find((card) => card.dataset.id === itemId) ?? null
+  );
+}
+
+function toggleExcerpt(itemId: string): void {
+  if (ui.expandedIds.has(itemId)) ui.expandedIds.delete(itemId);
+  else ui.expandedIds.add(itemId);
+  const card = findCard(itemId);
+  const text = card?.querySelector<HTMLElement>(".eg-text");
+  const toggle = card?.querySelector<HTMLButtonElement>("[data-action='excerpt']");
+  if (!text || !toggle) return;
+  syncExcerptToggle(text, toggle, ui.expandedIds.has(itemId));
 }
 
 function progressMode(): { active: boolean; mode: "indeterminate" | "determinate"; width: string } {
@@ -509,6 +564,7 @@ function renderInboxZero(panel: PanelState): string {
 
 function render(): void {
   if (!app) return;
+  excerptObserver?.disconnect();
   const panel = ui.panel;
   const items = panel?.items ?? [];
   const pendingItems = items.filter((item) => item.status === "pending");
@@ -551,6 +607,7 @@ function render(): void {
   if (ui.focusedId && !visible.some((item) => item.id === ui.focusedId)) {
     ui.focusedId = visible[0]?.id ?? null;
   }
+  pruneExpandedIds(visible);
 
   app.innerHTML = `
     <section class="eg-panel">
@@ -572,6 +629,11 @@ function render(): void {
   ui.enteringIds.clear();
   ui.switchingTabs = false;
   bind();
+  refreshExcerptLayout();
+  observeExcerptLayout();
+  void document.fonts?.ready.then(() => {
+    refreshExcerptLayout();
+  });
 }
 
 async function runSync(): Promise<void> {
@@ -646,7 +708,7 @@ async function dismissItem(itemId: string, status: ItemStatus): Promise<void> {
   const item = ui.panel?.items.find((entry) => entry.id === itemId);
   if (!item || item.status !== "pending") return;
   const record = createUndoRecord(itemId, item.status, status);
-  const card = document.querySelector<HTMLElement>(`.eg-item[data-id="${CSS.escape(itemId)}"]`);
+  const card = findCard(itemId);
   ui.animating = true;
 
   if (card && !prefersReducedMotion()) {
@@ -803,6 +865,10 @@ function bind(): void {
         void dismissItem(itemId, status);
       });
     });
+    card.querySelector<HTMLButtonElement>("[data-action='excerpt']")?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleExcerpt(itemId);
+    });
   });
 
   const toast = document.querySelector<HTMLElement>(".eg-toast");
@@ -829,6 +895,13 @@ document.addEventListener("keydown", (event) => {
     toastVisible: Boolean(ui.toast),
   });
   if (!action) return;
+  if (
+    action.type === "open" &&
+    event.target instanceof HTMLElement &&
+    event.target.closest("[data-action='excerpt']")
+  ) {
+    return;
+  }
   event.preventDefault();
 
   if (action.type === "undo") {
@@ -865,6 +938,10 @@ document.addEventListener("keydown", (event) => {
   if (action.type === "ignored") {
     void dismissItem(ui.focusedId, "ignored");
   }
+});
+
+window.addEventListener("resize", () => {
+  refreshExcerptLayout();
 });
 
 chrome.storage.onChanged.addListener((_changes, area) => {
