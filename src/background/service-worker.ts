@@ -1,3 +1,4 @@
+import { isUsableCapture } from "../core/capture-guard";
 import { pendingCount, listItems } from "../core/queue";
 import { AccountStore, ChromeLocalStorageAdapter } from "../core/storage";
 import { mergeCapture, setItemStatus } from "../core/triage";
@@ -50,21 +51,27 @@ async function buildPanelState(): Promise<PanelState> {
   };
 }
 
-async function applyCapture(capture: CaptureResult): Promise<void> {
+async function applyCapture(capture: CaptureResult): Promise<boolean> {
   if (capture.detectedHandle) {
     await store.setDetectedHandle(capture.detectedHandle);
+  }
+
+  if (!isUsableCapture(capture)) {
+    await updateBadge();
+    return false;
   }
 
   const handle = await store.resolveActiveHandle();
   if (!handle) {
     await updateBadge();
-    return;
+    return false;
   }
 
   const current = await store.getAccount(handle);
   const next = mergeCapture(current, capture, capture.capturedAt);
   await store.saveAccount(next);
   await updateBadge();
+  return true;
 }
 
 async function captureFromTab(tab: chrome.tabs.Tab): Promise<CaptureResult | null> {
@@ -96,18 +103,23 @@ async function syncOpenTabs(): Promise<SyncResponse> {
     : tabs;
 
   let captured = false;
+  let sawTab = false;
   for (const tab of ordered) {
     const result = await captureFromTab(tab);
     if (!result) continue;
-    await applyCapture(result);
-    captured = true;
+    sawTab = true;
+    if (await applyCapture(result)) {
+      captured = true;
+    }
   }
 
   if (!captured) {
     return {
       ok: false,
       needsNotificationsTab: false,
-      error: "Não foi possível ler a aba do X. Recarregue a página e tente de novo.",
+      error: sawTab
+        ? "Entre no X nesta aba e sincronize de novo."
+        : "Não foi possível ler a aba do X. Recarregue a página e tente de novo.",
       state: await buildPanelState(),
     };
   }

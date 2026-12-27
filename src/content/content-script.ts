@@ -1,3 +1,4 @@
+import { isLoggedOutXPage } from "../core/capture-guard";
 import { captureFromDocument } from "../extractors/capture";
 import type { CaptureResult } from "../core/types";
 import type { ExtensionMessage } from "../shared/messages";
@@ -14,6 +15,7 @@ function runCapture(): CaptureResult {
 function scheduleCapture(): void {
   window.clearTimeout(timer);
   timer = window.setTimeout(() => {
+    if (isLoggedOutXPage(location.href)) return;
     const payload = runCapture();
     void chrome.runtime.sendMessage({ type: "CAPTURE_RESULT", payload } satisfies ExtensionMessage);
   }, CAPTURE_DEBOUNCE_MS);

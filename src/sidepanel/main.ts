@@ -44,6 +44,11 @@ async function send<T>(message: ExtensionMessage): Promise<T> {
   return chrome.runtime.sendMessage(message) as Promise<T>;
 }
 
+function clearMessages(): void {
+  ui.notice = null;
+  ui.error = null;
+}
+
 async function refresh(): Promise<void> {
   ui.panel = await send<PanelState>({ type: "GET_PANEL_STATE" });
   if (!ui.handleInput) {
@@ -206,6 +211,7 @@ function bind(): void {
   document.querySelectorAll<HTMLButtonElement>("[data-status-tab]").forEach((button) => {
     button.addEventListener("click", () => {
       ui.status = button.dataset.statusTab as ItemStatus;
+      clearMessages();
       render();
     });
   });
@@ -213,12 +219,14 @@ function bind(): void {
   document.querySelectorAll<HTMLButtonElement>("[data-type]").forEach((button) => {
     button.addEventListener("click", () => {
       ui.type = button.dataset.type as TypeFilter;
+      clearMessages();
       render();
     });
   });
 
   document.querySelector("#author-filter")?.addEventListener("input", (event) => {
     ui.authorQuery = (event.target as HTMLInputElement).value;
+    clearMessages();
     render();
     const input = document.querySelector<HTMLInputElement>("#author-filter");
     input?.focus();
@@ -227,6 +235,7 @@ function bind(): void {
 
   document.querySelector("#sort")?.addEventListener("change", (event) => {
     ui.sort = (event.target as HTMLSelectElement).value as QueueSort;
+    clearMessages();
     render();
   });
 
@@ -243,6 +252,7 @@ function bind(): void {
           status,
         });
         if (result.state) ui.panel = result.state;
+        clearMessages();
         render();
       });
     });
