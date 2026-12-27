@@ -37,6 +37,16 @@ npm run build
 
 O build gera a extensão unpacked em `dist/`, com `manifest.json` e os arquivos empacotados.
 
+## Atualizar localmente
+
+Depois de um merge em `main`, atualize o clone e o `dist/` com um comando:
+
+```bash
+npm run update
+```
+
+Ou execute `./scripts/update.sh` de qualquer pasta. O script corrige o remote antigo `vipoliveira/engaje`, faz `git pull --ff-only` em `main`, instala dependências só se necessário e gera o `dist/` de novo. No Chrome, recarregue **Engage** em `chrome://extensions`.
+
 ## Carregar no Chrome
 
 1. Abra `chrome://extensions`.
