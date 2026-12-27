@@ -388,6 +388,12 @@ button {
   color: var(--engaje-on-ink);
 }
 
+.btn-accent {
+  background: var(--engaje-accent);
+  border-color: var(--engaje-accent);
+  color: var(--engaje-on-ink);
+}
+
 .btn-secondary {
   border-color: var(--engaje-control-border);
   color: var(--engaje-ink);

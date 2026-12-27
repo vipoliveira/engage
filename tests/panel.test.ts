@@ -4,12 +4,19 @@ import {
   COMPACT_SORT_LABEL,
   INBOX_ZERO_COPY,
   LOGGED_OUT_COPY,
+  MISSING_HANDLE_PLACEHOLDER,
+  MISSING_HANDLE_PROMPT,
   SAFETY_NOTE,
   TYPE_TAB_LABEL,
   compactSortLabel,
   dmUnreadSubline,
+  saveHandleOverrideAndSync,
+  shouldPromptMissingHandle,
   typeCounts,
 } from "../src/core/panel";
+import { applyCaptureToStore } from "../src/core/capture-apply";
+import { AccountStore, MemoryStorageAdapter } from "../src/core/storage";
+import { captureResult, replyItem } from "./helpers";
 import type { QueueItem } from "../src/core/types";
 
 function item(overrides: Partial<QueueItem>): QueueItem {
@@ -97,5 +104,66 @@ describe("four-tab queue filtering", () => {
     expect(SAFETY_NOTE).toBe(
       "Nada é enviado em seu nome. O Engage só lê a fila e abre o post para você responder.",
     );
+  });
+});
+
+describe("missing handle prompt", () => {
+  it("asks for the X handle when PanelState has no active handle", () => {
+    expect(MISSING_HANDLE_PROMPT).toBe("Qual seu @ no X?");
+    expect(MISSING_HANDLE_PLACEHOLDER).toBe("@vipoliveiraxyz");
+    expect(
+      shouldPromptMissingHandle({
+        loggedIn: true,
+        activeHandle: null,
+        missingHandle: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldPromptMissingHandle({
+        loggedIn: true,
+        activeHandle: "vipoliveiraxyz",
+        missingHandle: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("signals missingHandle when applyCapture cannot resolve an owner and saves handleOverride before sync", async () => {
+    const store = new AccountStore(new MemoryStorageAdapter());
+    const dropped = await applyCaptureToStore(
+      store,
+      captureResult({
+        detectedHandle: null,
+        items: [replyItem()],
+      }),
+    );
+    expect(dropped).toEqual({ applied: false, missingHandle: true });
+    expect(await store.resolveActiveHandle()).toBeNull();
+
+    const synced: string[] = [];
+    const saved = await saveHandleOverrideAndSync({
+      handle: "@vipoliveiraxyz",
+      save: async (handle) => {
+        await store.setHandleOverride(handle);
+        return { ok: true };
+      },
+      sync: async () => {
+        synced.push((await store.resolveActiveHandle()) ?? "");
+      },
+    });
+
+    expect(saved.ok).toBe(true);
+    expect(await store.resolveActiveHandle()).toBe("vipoliveiraxyz");
+    expect(synced).toEqual(["vipoliveiraxyz"]);
+
+    const applied = await applyCaptureToStore(
+      store,
+      captureResult({
+        detectedHandle: null,
+        items: [replyItem()],
+      }),
+    );
+    expect(applied).toEqual({ applied: true, missingHandle: false });
+    const account = await store.getAccount("vipoliveiraxyz");
+    expect(account.items["reply:1900000000000000001"]?.status).toBe("pending");
   });
 });

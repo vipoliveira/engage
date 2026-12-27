@@ -101,4 +101,24 @@ describe("page scroll helper", () => {
     expect(result.atBottom).toBe(true);
     expect(result.scrollY).toBe(500);
   });
+
+  it("falls back to the inner chat container on /i/chat without conversation testids", () => {
+    document.body.innerHTML = `
+      <div data-chat-scroller style="overflow-y: auto;">
+        <a href="/i/chat/111-222">Marina</a>
+        <a href="/i/chat/333-444">João</a>
+      </div>
+    `;
+    stubWindowScroll({ innerHeight: 800, scrollHeight: 800, movable: false });
+    const scroller = document.querySelector<HTMLElement>("[data-chat-scroller]");
+    expect(scroller).not.toBeNull();
+    stubBox(scroller!, { clientHeight: 400, scrollHeight: 1800, scrollTop: 0 });
+
+    expect(findDmScrollContainer(document, window)).toBe(scroller);
+
+    const result = scrollPage(window, "https://x.com/i/chat");
+    expect(result.scrolled).toBe(true);
+    expect(result.scrollY).toBe(scrollStepPx(800));
+    expect(scroller!.scrollTop).toBe(scrollStepPx(800));
+  });
 });

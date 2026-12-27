@@ -3,11 +3,16 @@ import {
   COMPACT_SORT_LABEL,
   INBOX_ZERO_COPY,
   LOGGED_OUT_COPY,
+  MISSING_HANDLE_PLACEHOLDER,
+  MISSING_HANDLE_PROMPT,
+  MISSING_HANDLE_SAVE,
   SAFETY_NOTE,
   SORT_TITLE,
   TYPE_FILTERS,
   TYPE_TAB_LABEL,
   dmUnreadSubline,
+  saveHandleOverrideAndSync,
+  shouldPromptMissingHandle,
   typeCounts,
 } from "../core/panel";
 import { countByStatus, filterAndSortQueue } from "../core/queue";
@@ -219,8 +224,8 @@ function renderLoggedOut(panel: PanelState | null): string {
             panel?.activeHandle
               ? ""
               : `<div class="handle-fallback">
-                  <input id="handle-input" value="${escapeHtml(ui.handleInput)}" placeholder="vipoliveiraxyz" />
-                  <button type="button" class="btn btn-secondary" id="save-handle">Salvar @</button>
+                  <input id="handle-input" value="${escapeHtml(ui.handleInput)}" placeholder="${escapeHtml(MISSING_HANDLE_PLACEHOLDER)}" />
+                  <button type="button" class="btn btn-accent" id="save-handle">${escapeHtml(MISSING_HANDLE_SAVE)}</button>
                 </div>`
           }
         </div>
@@ -358,7 +363,7 @@ function render(): void {
     return;
   }
 
-  if (!panel.activeHandle) {
+  if (shouldPromptMissingHandle(panel)) {
     app.innerHTML = `
       <section class="panel">
         <header class="header">
@@ -371,12 +376,13 @@ function render(): void {
         </header>
         <div class="state">
           <div class="state-mid">
-            <h2>Informe o @ da conta</h2>
+            <h2>${escapeHtml(MISSING_HANDLE_PROMPT)}</h2>
             <p>O Engage não detectou o handle logado. Salve o @ para isolar a fila desta conta.</p>
             <div class="handle-fallback">
-              <input id="handle-input" value="${escapeHtml(ui.handleInput)}" placeholder="vipoliveiraxyz" />
-              <button type="button" class="btn btn-secondary" id="save-handle">Salvar @</button>
+              <input id="handle-input" value="${escapeHtml(ui.handleInput)}" placeholder="${escapeHtml(MISSING_HANDLE_PLACEHOLDER)}" />
+              <button type="button" class="btn btn-accent" id="save-handle">${escapeHtml(MISSING_HANDLE_SAVE)}</button>
             </div>
+            ${ui.error ? `<p class="notice error">${escapeHtml(ui.error)}</p>` : ""}
           </div>
         </div>
       </section>
@@ -478,13 +484,28 @@ function bind(): void {
   document.querySelector("#save-handle")?.addEventListener("click", async () => {
     const input = document.querySelector<HTMLInputElement>("#handle-input");
     ui.handleInput = input?.value ?? "";
-    const result = await send<{ ok: boolean; error?: string; state?: PanelState }>({
-      type: "SET_HANDLE_OVERRIDE",
-      handle: ui.handleInput.trim() ? ui.handleInput : null,
+    const handle = ui.handleInput.trim();
+    if (!handle) {
+      ui.error = "Handle inválido";
+      render();
+      return;
+    }
+    const result = await saveHandleOverrideAndSync({
+      handle,
+      save: async (value) => {
+        const saved = await send<{ ok: boolean; error?: string; state?: PanelState }>({
+          type: "SET_HANDLE_OVERRIDE",
+          handle: value,
+        });
+        if (saved.state) ui.panel = saved.state;
+        if (!saved.ok) ui.error = saved.error ?? "Não foi possível salvar o handle.";
+        return saved;
+      },
+      sync: async () => {
+        await runSync();
+      },
     });
-    if (result.state) ui.panel = result.state;
-    if (!result.ok) ui.error = result.error ?? "Não foi possível salvar o handle.";
-    render();
+    if (!result.ok) render();
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-type]").forEach((button) => {

@@ -1,4 +1,5 @@
-import { isLoggedOutXPage, isUsableCapture } from "../core/capture-guard";
+import { applyCaptureToStore } from "../core/capture-apply";
+import { isLoggedOutXPage } from "../core/capture-guard";
 import { pendingCount, listItems } from "../core/queue";
 import {
   abortableSleep,
@@ -13,7 +14,7 @@ import {
   isNotificationsUrl,
   NOTIFICATIONS_SYNC_NOTICE,
 } from "../core/sync";
-import { mergeCapture, setItemStatus } from "../core/triage";
+import { setItemStatus } from "../core/triage";
 import { normalizeHandle } from "../core/handles";
 import type { CaptureResult } from "../core/types";
 import type { ExtensionMessage, PanelState, ScrollPageResponse, SyncResponse } from "../shared/messages";
@@ -63,40 +64,14 @@ async function buildPanelState(): Promise<PanelState> {
     xTabOpen: tabs.length > 0,
     loggedIn,
     lastNotificationsSyncAt: meta.lastNotificationsSyncAt,
+    missingHandle: !activeHandle,
   };
 }
 
 async function applyCapture(capture: CaptureResult): Promise<boolean> {
-  if (capture.detectedHandle) {
-    await store.setDetectedHandle(capture.detectedHandle);
-  } else if (isLoggedOutXPage(capture.pageUrl)) {
-    await store.setSessionLoggedIn(false);
-  }
-
-  if (!isUsableCapture(capture) && !capture.chatLocked) {
-    await updateBadge();
-    return false;
-  }
-
-  if (capture.detectedHandle) {
-    await store.setSessionLoggedIn(true);
-  }
-
-  if (isNotificationsUrl(capture.pageUrl) && isUsableCapture(capture)) {
-    await store.setLastNotificationsSyncAt(capture.capturedAt);
-  }
-
-  const handle = await store.resolveActiveHandle();
-  if (!handle) {
-    await updateBadge();
-    return false;
-  }
-
-  const current = await store.getAccount(handle);
-  const next = mergeCapture(current, capture, capture.capturedAt);
-  await store.saveAccount(next);
+  const outcome = await applyCaptureToStore(store, capture);
   await updateBadge();
-  return true;
+  return outcome.applied;
 }
 
 async function reportScanProgress(progress: ScanProgress): Promise<void> {

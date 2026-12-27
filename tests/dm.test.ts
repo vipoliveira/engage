@@ -14,6 +14,7 @@ describe("DM page parsing", () => {
     expect(parseXPage("https://x.com/messages").kind).toBe("messages");
     expect(parseXPage("https://x.com/messages/111-222").conversationId).toBe("111-222");
     expect(parseXPage("https://x.com/i/chat").kind).toBe("messages");
+    expect(parseXPage("https://x.com/i/chat/111-222").conversationId).toBe("111-222");
     expect(parseXPage("https://x.com/vipoliveiraxyz").kind).toBe("profile");
   });
 });
@@ -47,6 +48,23 @@ describe("DM DOM extraction", () => {
     expect(capture.chatLocked).toBe(true);
     expect(capture.items).toEqual([]);
     expect(capture.detectedHandle).toBe("vipoliveiraxyz");
+  });
+
+  it("extracts /i/chat conversations semantically without data-testid=conversation", () => {
+    const doc = loadFixture("chat-inbox-no-testid.html");
+    expect(doc.querySelector('[data-testid="conversation"]')).toBeNull();
+
+    const extracted = extractDirectMessages(doc, "https://x.com/i/chat", "vipoliveiraxyz");
+    expect(extracted.lock.locked).toBe(false);
+    expect(extracted.items.map((item) => item.conversationId)).toEqual(["111-222"]);
+    expect(extracted.resolvedConversationIds).toEqual(["333-444"]);
+    expect(extracted.items[0]).toEqual(
+      expect.objectContaining({
+        type: "dm",
+        authorHandle: "marina_leitora",
+        excerpt: expect.stringContaining("rascunho"),
+      }),
+    );
   });
 
   it("records an unavailable X Chat state as a non-blocking lock", () => {

@@ -56,14 +56,24 @@ if [[ -f package-lock.json ]]; then
   LOCK_AFTER="$(git hash-object package-lock.json)"
 fi
 
+install_deps() {
+  if [[ -f package-lock.json ]]; then
+    echo "Executando npm ci..."
+    npm ci
+  else
+    echo "package-lock.json ausente; executando npm install..."
+    npm install
+  fi
+}
+
 if [[ ! -d node_modules ]]; then
-  echo "node_modules não encontrado; executando npm install..."
-  npm install
+  echo "node_modules não encontrado; instalando dependências..."
+  install_deps
 elif [[ "${LOCK_BEFORE}" != "${LOCK_AFTER}" ]]; then
-  echo "package-lock.json mudou no pull; executando npm install..."
-  npm install
+  echo "package-lock.json mudou no pull; instalando dependências..."
+  install_deps
 else
-  echo "Dependências já estão atualizadas; pulando npm install."
+  echo "Dependências já estão atualizadas; pulando instalação."
 fi
 
 echo "Gerando dist/ com npm run build..."

@@ -1,6 +1,7 @@
+import { parseXPage } from "../extractors/page";
+import { chatUrl, mentionsUrl, messagesUrl, notificationsUrl, profileUrl } from "../shared/urls";
 import { isUsableCapture } from "./capture-guard";
 import type { CaptureResult, ProfilePost } from "./types";
-import { mentionsUrl, messagesUrl, notificationsUrl, profileUrl } from "../shared/urls";
 
 export type RetroScanStage = 1 | 2 | 3;
 
@@ -376,15 +377,32 @@ export async function runRetroactiveScan(
     await report(2, 1);
 
     await report(3, 0.05);
-    const dmCapture = await scanSurface({
+    let dmCapture = await scanSurface({
       driver,
       tabId: tab.tabId,
-      url: messagesUrl(),
+      url: chatUrl(),
       maxScrolls: SCAN_MAX_SCROLLS.messages,
       signal,
       captures,
-      onProgress: (fraction) => report(3, fraction),
+      onProgress: (fraction) => report(3, fraction * 0.7),
     });
+    const chatPageReadable =
+      Boolean(dmCapture?.chatLocked) ||
+      (dmCapture !== null &&
+        parseXPage(dmCapture.pageUrl).kind === "messages" &&
+        (dmCapture.items.some((item) => item.type === "dm") ||
+          dmCapture.resolvedDmConversationIds.length > 0));
+    if (!chatPageReadable) {
+      dmCapture = await scanSurface({
+        driver,
+        tabId: tab.tabId,
+        url: messagesUrl(),
+        maxScrolls: SCAN_MAX_SCROLLS.messages,
+        signal,
+        captures,
+        onProgress: (fraction) => report(3, 0.7 + fraction * 0.3),
+      });
+    }
     if (dmCapture?.chatLocked || captures.some((capture) => capture.chatLocked)) {
       chatLocked = true;
       notice = CHAT_LOCK_NOTICE;

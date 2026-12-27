@@ -3,12 +3,14 @@
  */
 import { describe, expect, it } from "vitest";
 import { chronologicalLookbackReached } from "../src/core/scan";
+import { snowflakeToIso } from "../src/core/snowflake";
 import { emptyAccountState } from "../src/core/types";
 import { mergeCapture } from "../src/core/triage";
 import { captureFromDocument } from "../src/extractors/capture";
+import { parseStatusHref } from "../src/extractors/dom";
 import { detectLoggedInHandle } from "../src/extractors/handle";
 import { parseXPage } from "../src/extractors/page";
-import { parseTweetArticle } from "../src/extractors/tweet";
+import { collectTweetArticles, parseTweetArticle } from "../src/extractors/tweet";
 import { mentionsUrl, notificationsUrl } from "../src/shared/urls";
 import { loadFixture } from "./helpers";
 
@@ -209,6 +211,121 @@ describe("DOM extraction", () => {
     expect(result.profilePosts.map((post) => post.tweetId)).toContain("1900000000000000701");
     expect(result.oldestVisibleAt).toBe("2026-12-26T10:00:00.000Z");
     expect(result.newestVisibleAt).toBe("2026-12-26T10:00:00.000Z");
+    expect(chronologicalLookbackReached(result, Date.parse("2026-12-27T12:00:00.000Z"))).toBe(false);
+  });
+
+  it("extracts the real production X article that has no data-testid and no time element", () => {
+    const doc = loadFixture("production-tweet-no-testid.html");
+    expect(doc.querySelectorAll("[data-testid]")).toHaveLength(0);
+    expect(doc.querySelector("time")).toBeNull();
+
+    const articles = collectTweetArticles(doc);
+    expect(articles).toHaveLength(1);
+
+    const parsed = parseTweetArticle(articles[0]!, null);
+    expect(parsed).toEqual(
+      expect.objectContaining({
+        authorHandle: "sseraphini",
+        authorName: "Sibelius Seraphini",
+        tweetId: "2136982056299028761",
+        excerpt: "texto do post capturado no DOM real do X.",
+        createdAt: snowflakeToIso("2136982056299028761"),
+        url: "https://x.com/sseraphini/status/2136982056299028761",
+      }),
+    );
+
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/notifications",
+      "2026-12-27T13:26:40.085Z",
+    );
+    expect(result.detectedHandle).toBeNull();
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        type: "reply",
+        authorHandle: "sseraphini",
+        tweetId: "2136982056299028761",
+        createdAt: "2026-12-27T00:26:40.085Z",
+      }),
+    ]);
+  });
+
+  it("prefers a valid time datetime over the snowflake timestamp", () => {
+    const doc = loadFixture("tweet-with-time-and-snowflake.html");
+    const article = collectTweetArticles(doc)[0];
+    const parsed = parseTweetArticle(article!, null);
+    expect(parsed?.createdAt).toBe("2026-12-26T16:00:00.000Z");
+    expect(parsed?.createdAt).not.toBe(snowflakeToIso("2136982056299028761"));
+  });
+
+  it("normalizes status subroutes and ignores query strings when parsing hrefs", () => {
+    expect(parseStatusHref("/sseraphini/status/2136982056299028761/photo/1")).toEqual({
+      handle: "sseraphini",
+      tweetId: "2136982056299028761",
+    });
+    expect(parseStatusHref("/sseraphini/status/2136982056299028761/analytics?s=20")).toEqual({
+      handle: "sseraphini",
+      tweetId: "2136982056299028761",
+    });
+  });
+
+  it("detects a nested quote card without data-testid and keeps the outer author", () => {
+    const doc = loadFixture("quote-no-testid.html");
+    expect(doc.querySelectorAll("[data-testid]")).toHaveLength(0);
+
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/notifications/mentions",
+      "2026-12-27T12:00:00.000Z",
+    );
+
+    expect(result.detectedHandle).toBe("vipoliveiraxyz");
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toEqual(
+      expect.objectContaining({
+        authorHandle: "marina_leitora",
+        tweetId: "2136982056299028761",
+        excerpt: "Olha esse post antigo que citei no comentário.",
+        url: "https://x.com/marina_leitora/status/2136982056299028761",
+      }),
+    );
+    expect(result.items[0]?.authorHandle).not.toBe("arquivo_antigo");
+    expect(result.items[0]?.excerpt).not.toContain("Post citado");
+  });
+
+  it("detects the logged-in handle from semantic Profile links when testids are gone", () => {
+    const doc = loadFixture("chrome-shell-semantic.html");
+    expect(detectLoggedInHandle(doc)).toBe("vipoliveiraxyz");
+  });
+
+  it("extracts reply and repost notification blocks without data-testid", () => {
+    const doc = loadFixture("notifications-no-testid.html");
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/notifications",
+      "2026-12-27T12:00:00.000Z",
+    );
+
+    expect(result.items.map((item) => `${item.type}:${item.authorHandle}:${item.tweetId}`).sort()).toEqual([
+      "reply:carla_reply:2136982056299028761",
+      "repost:pedro_share:1900000000000000102",
+    ]);
+    expect(result.items.find((item) => item.type === "reply")?.createdAt).toBe(
+      "2026-12-27T00:26:40.085Z",
+    );
+  });
+
+  it("detects a pinned Fixado post semantically without socialContext testids", () => {
+    const doc = loadFixture("profile-pinned-no-testid.html");
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/vipoliveiraxyz",
+      "2026-12-27T12:00:00.000Z",
+    );
+
+    expect(result.profilePosts.map((post) => post.tweetId)).toContain("2136982056299028761");
+    expect(result.oldestVisibleAt).toBe(snowflakeToIso("2136982056299028761"));
+    expect(result.newestVisibleAt).toBe(snowflakeToIso("2136982056299028761"));
     expect(chronologicalLookbackReached(result, Date.parse("2026-12-27T12:00:00.000Z"))).toBe(false);
   });
 

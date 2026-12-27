@@ -1,4 +1,4 @@
-import { handlesEqual, normalizeHandle } from "../core/handles";
+import { handlesEqual, isReservedPathSegment, normalizeHandle } from "../core/handles";
 import { DM_MEDIA_FALLBACK, type CapturedItem } from "../core/types";
 import { conversationUrl } from "../shared/urls";
 import { parseHandleHref, queryAll, textOf } from "./dom";
@@ -47,7 +47,17 @@ function collectConversationNodes(doc: Document): Element[] {
     const conversationId = conversationIdFromHref(link.getAttribute("href"));
     if (!conversationId) continue;
     const row =
-      link.closest('[data-testid="cellInnerDiv"], [data-testid="conversation"], li, article') ?? link;
+      link.closest('[data-testid="cellInnerDiv"], [data-testid="conversation"], li, article, [role="listitem"], [role="row"]') ??
+      link;
+    if (seen.has(row)) continue;
+    seen.add(row);
+    nodes.push(row);
+  }
+  if (nodes.length > 0) return nodes;
+
+  for (const row of queryAll(doc, '[role="listitem"], [role="row"], li, article')) {
+    const text = textOf(row);
+    if (!/@[A-Za-z0-9_]{1,15}/.test(text) && !row.querySelector('a[href^="/"]')) continue;
     if (seen.has(row)) continue;
     seen.add(row);
     nodes.push(row);
@@ -88,15 +98,19 @@ function parseConversationIdentity(node: Element): {
     node.matches("a[href]") ? node : node.querySelector('a[href*="/messages/"], a[href*="/i/chat/"], a[href]');
   const href = link?.getAttribute("href") ?? node.getAttribute("href");
   const conversationId =
-    node.getAttribute("data-conversation-id") ?? conversationIdFromHref(href);
+    node.getAttribute("data-conversation-id") ??
+    conversationIdFromHref(href) ??
+    conversationIdFromHref(node.querySelector('a[href*="/messages/"], a[href*="/i/chat/"]')?.getAttribute("href"));
 
   const userName = node.querySelector('[data-testid="User-Name"]') ?? node;
   let handle: string | null = null;
   let name = "";
 
   for (const candidate of queryAll(userName, "a[href]")) {
-    const parsed = normalizeHandle(parseHandleHref(candidate.getAttribute("href")));
-    if (parsed && !handle) handle = parsed;
+    const candidateHref = candidate.getAttribute("href") ?? "";
+    if (conversationIdFromHref(candidateHref)) continue;
+    const parsed = normalizeHandle(parseHandleHref(candidateHref));
+    if (parsed && !isReservedPathSegment(parsed) && !handle) handle = parsed;
     const label = textOf(candidate);
     if (label && !label.startsWith("@") && !name) name = label;
   }
@@ -107,6 +121,9 @@ function parseConversationIdentity(node: Element): {
   }
   if (!name) {
     name = textOf(userName).split("@")[0]?.trim() || handle || "";
+  }
+  if (name.length > 80) {
+    name = name.split("@")[0]?.trim() || handle || "";
   }
 
   return { handle, name, conversationId, href: href ?? null };
@@ -137,19 +154,38 @@ function parseUnreadCount(node: Element): number {
   return 1;
 }
 
-function lastMessagePreview(node: Element): { text: string; mediaOnly: boolean; fromOwnerHint: boolean } {
+function semanticPreviewText(node: Element, name: string, handle: string | null): string {
+  const clone = node.cloneNode(true) as Element;
+  for (const extra of queryAll(clone, "time, img, svg, button")) {
+    extra.remove();
+  }
+  let text = textOf(clone);
+  if (name) text = text.replace(name, " ");
+  if (handle) {
+    text = text.replace(new RegExp(`@?${handle}`, "ig"), " ");
+  }
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function lastMessagePreview(
+  node: Element,
+  identity: { handle: string | null; name: string },
+): { text: string; mediaOnly: boolean; fromOwnerHint: boolean } {
   const previewNode =
     node.querySelector(
       '[data-testid="tweetText"], [data-testid="messagePreview"], [data-testid="DM_ConversationPreview"]',
     ) ?? null;
-  const raw = textOf(previewNode);
-  const fromOwnerHint = OWNER_PREFIX.test(raw);
-  const stripped = raw.replace(OWNER_PREFIX, "").trim();
   const hasMedia = Boolean(
     node.querySelector(
       '[data-testid="tweetPhoto"], [data-testid="videoPlayer"], [data-testid="previewInterstitial"], img[alt*="Image"], img[alt*="Foto"]',
     ),
   );
+  const raw =
+    textOf(previewNode) ||
+    (previewNode || hasMedia ? "" : semanticPreviewText(node, identity.name, identity.handle));
+  const ownerMatch = /(?:^|\s)((?:you|você|voce)\s*:)/i.exec(raw);
+  const fromOwnerHint = Boolean(ownerMatch) || OWNER_PREFIX.test(raw);
+  const stripped = raw.replace(OWNER_PREFIX, "").replace(/(?:^|\s)(?:you|você|voce)\s*:/i, "").trim();
   if (!stripped || ((hasMedia || MEDIA_HINT.test(stripped)) && stripped.length < 40 && MEDIA_HINT.test(stripped))) {
     return { text: DM_MEDIA_FALLBACK, mediaOnly: true, fromOwnerHint };
   }
@@ -192,7 +228,7 @@ export function extractDirectMessages(
     seen.add(identity.conversationId);
     if (ownerHandle && handlesEqual(identity.handle, ownerHandle)) continue;
 
-    const preview = lastMessagePreview(node);
+    const preview = lastMessagePreview(node, identity);
     const createdAt = node.querySelector("time")?.getAttribute("datetime") ?? "";
     const url = conversationUrl(identity.conversationId);
 
