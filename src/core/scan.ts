@@ -1,5 +1,12 @@
 import { parseXPage } from "../extractors/page";
-import { chatUrl, mentionsUrl, messagesUrl, notificationsUrl, profileUrl } from "../shared/urls";
+import {
+  chatUrl,
+  mentionsUrl,
+  messagesUrl,
+  notificationsUrl,
+  profileRepliesUrl,
+  profileUrl,
+} from "../shared/urls";
 import { isUsableCapture } from "./capture-guard";
 import type { CaptureResult, ProfilePost } from "./types";
 
@@ -347,6 +354,18 @@ export async function runRetroactiveScan(
         driver,
         tabId: tab.tabId,
         url: profileUrl(ownerHandle),
+        maxScrolls: SCAN_MAX_SCROLLS.profile,
+        signal,
+        captures,
+        onCapture: (capture) => {
+          profilePosts.push(...capture.profilePosts);
+        },
+      });
+      throwIfAborted(signal);
+      await scanSurface({
+        driver,
+        tabId: tab.tabId,
+        url: profileRepliesUrl(ownerHandle),
         maxScrolls: SCAN_MAX_SCROLLS.profile,
         signal,
         captures,

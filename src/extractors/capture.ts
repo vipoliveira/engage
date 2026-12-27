@@ -10,6 +10,7 @@ import { parseXPage } from "./page";
 import {
   collectTweetArticles,
   parseTweetArticle,
+  tweetHasOwnerInteraction,
   tweetMentionsHandle,
   type ParsedTweet,
 } from "./tweet";
@@ -106,6 +107,31 @@ function shouldCaptureReply(
   return isDirectedAtOwner(article, tweet, ownerHandle);
 }
 
+function inferOwnerReplyTarget(
+  tweets: ParsedTweet[],
+  index: number,
+  conversationId: string | null,
+): string | null {
+  const tweet = tweets[index];
+  if (!tweet) return null;
+
+  if (tweet.inReplyToHandle) {
+    for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+      const candidate = tweets[cursor];
+      if (!candidate) continue;
+      if (handlesEqual(candidate.authorHandle, tweet.inReplyToHandle)) {
+        return candidate.tweetId;
+      }
+    }
+  }
+
+  if (conversationId && tweet.tweetId !== conversationId) {
+    return conversationId;
+  }
+
+  return null;
+}
+
 function collectOwnerReplies(
   tweets: ParsedTweet[],
   ownerHandle: string | null,
@@ -113,20 +139,35 @@ function collectOwnerReplies(
 ): OwnerReplySignal[] {
   if (!ownerHandle) return [];
 
-  return tweets
-    .filter((tweet) => handlesEqual(tweet.authorHandle, ownerHandle))
-    .filter((tweet) => {
-      if (tweet.inReplyToHandle) return true;
-      if (conversationId && tweet.tweetId !== conversationId) return true;
-      return false;
-    })
-    .map((tweet) => ({
+  const signals: OwnerReplySignal[] = [];
+  for (let index = 0; index < tweets.length; index += 1) {
+    const tweet = tweets[index];
+    if (!tweet || !handlesEqual(tweet.authorHandle, ownerHandle)) continue;
+    if (!tweet.inReplyToHandle && !(conversationId && tweet.tweetId !== conversationId)) continue;
+
+    signals.push({
       tweetId: tweet.tweetId,
-      inReplyToTweetId: null,
+      inReplyToTweetId: inferOwnerReplyTarget(tweets, index, conversationId),
       inReplyToHandle: tweet.inReplyToHandle,
       conversationId: conversationId ?? tweet.conversationId,
       createdAt: tweet.createdAt || null,
-    }));
+    });
+  }
+  return signals;
+}
+
+function collectInteractedTweetIds(
+  parsedTweets: Array<{ article: Element; tweet: ParsedTweet | null }>,
+): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const { article, tweet } of parsedTweets) {
+    if (!tweet || seen.has(tweet.tweetId)) continue;
+    if (!tweetHasOwnerInteraction(article)) continue;
+    seen.add(tweet.tweetId);
+    ids.push(tweet.tweetId);
+  }
+  return ids;
 }
 
 function isTweetLikeArticle(node: Element): boolean {
@@ -385,6 +426,8 @@ export function captureFromDocument(
 
   const items: CapturedItem[] = [];
   const seen = new Set<string>();
+  const interactedTweetIds = collectInteractedTweetIds(parsedTweets);
+  const interacted = new Set(interactedTweetIds);
 
   if (page.kind !== "messages") {
     for (const { article, tweet } of parsedTweets) {
@@ -392,6 +435,7 @@ export function captureFromDocument(
       if (tweet.isRepost) continue;
 
       if (shouldCaptureQuote(tweet, ownerHandle)) {
+        if (interacted.has(tweet.tweetId)) continue;
         const key = `quote:${tweet.tweetId}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -400,6 +444,7 @@ export function captureFromDocument(
       }
 
       if (!shouldCaptureReply(article, tweet, ownerHandle, page.kind, page.handle)) continue;
+      if (interacted.has(tweet.tweetId)) continue;
       const key = `reply:${tweet.tweetId}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -409,19 +454,19 @@ export function captureFromDocument(
     if (page.kind === "notifications" || page.kind === "mentions") {
       for (const extra of extractReplyNotifications(doc, ownerHandle)) {
         const key = `reply:${extra.tweetId}`;
-        if (seen.has(key)) continue;
+        if (seen.has(key) || interacted.has(extra.tweetId)) continue;
         seen.add(key);
         items.push(extra);
       }
       for (const extra of extractDirectedNotifications(doc, ownerHandle, "mention")) {
         const key = `reply:${extra.tweetId}`;
-        if (seen.has(key)) continue;
+        if (seen.has(key) || interacted.has(extra.tweetId)) continue;
         seen.add(key);
         items.push(extra);
       }
       for (const extra of extractDirectedNotifications(doc, ownerHandle, "quote")) {
         const key = `quote:${extra.tweetId}`;
-        if (seen.has(key) || seen.has(`reply:${extra.tweetId}`)) continue;
+        if (seen.has(key) || seen.has(`reply:${extra.tweetId}`) || interacted.has(extra.tweetId)) continue;
         seen.add(key);
         items.push(extra);
       }
@@ -444,6 +489,7 @@ export function captureFromDocument(
     pageUrl,
     items,
     ownerReplies: collectOwnerReplies(tweets, ownerHandle, conversationId),
+    interactedTweetIds,
     capturedAt: nowIso,
     chatLocked: dms.lock.locked,
     chatLockReason: dms.lock.reason,

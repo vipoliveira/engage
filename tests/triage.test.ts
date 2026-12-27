@@ -237,6 +237,71 @@ describe("ownerReplyResolvesItem chronology", () => {
     ).toBe(true);
   });
 
+  it("resolves an isolated with_replies owner reply only when a single pending author matches", () => {
+    const isolatedReply: OwnerReplySignal = {
+      tweetId: "1900000000000000410",
+      inReplyToTweetId: null,
+      inReplyToHandle: "marina_leitora",
+      conversationId: null,
+      createdAt: "2026-12-26T19:00:00.000Z",
+    };
+
+    const onePending = mergeCapture(
+      emptyAccountState("vipoliveiraxyz"),
+      captureResult({
+        items: [
+          replyItem({
+            tweetId: "1900000000000000401",
+            conversationId: null,
+            inReplyToTweetId: null,
+            createdAt: "2026-12-26T18:00:00.000Z",
+          }),
+        ],
+      }),
+    );
+    const afterOne = mergeCapture(
+      onePending,
+      captureResult({
+        items: [],
+        ownerReplies: [isolatedReply],
+        capturedAt: "2026-12-26T19:05:00.000Z",
+      }),
+    );
+    expect(afterOne.items["reply:1900000000000000401"]?.status).toBe("replied");
+
+    const twoPending = mergeCapture(
+      emptyAccountState("vipoliveiraxyz"),
+      captureResult({
+        items: [
+          replyItem({
+            tweetId: "1900000000000000401",
+            conversationId: null,
+            inReplyToTweetId: null,
+            createdAt: "2026-12-26T18:00:00.000Z",
+          }),
+          replyItem({
+            tweetId: "1900000000000000408",
+            conversationId: null,
+            inReplyToTweetId: null,
+            url: "https://x.com/marina_leitora/status/1900000000000000408",
+            createdAt: "2026-12-26T18:30:00.000Z",
+            excerpt: "Segundo comentário da Marina.",
+          }),
+        ],
+      }),
+    );
+    const afterTwo = mergeCapture(
+      twoPending,
+      captureResult({
+        items: [],
+        ownerReplies: [isolatedReply],
+        capturedAt: "2026-12-26T19:05:00.000Z",
+      }),
+    );
+    expect(afterTwo.items["reply:1900000000000000401"]?.status).toBe("pending");
+    expect(afterTwo.items["reply:1900000000000000408"]?.status).toBe("pending");
+  });
+
   it("does not resolve when neither IDs nor timestamps prove the owner replied later", () => {
     const item: QueueItem = { ...pendingComment, tweetId: "comment-b", createdAt: "" };
     expect(

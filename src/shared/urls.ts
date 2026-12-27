@@ -27,6 +27,10 @@ export function profileUrl(handle: string): string {
   return `https://x.com/${handle}`;
 }
 
+export function profileRepliesUrl(handle: string): string {
+  return `https://x.com/${handle}/with_replies`;
+}
+
 export function messagesUrl(): string {
   return "https://x.com/messages";
 }

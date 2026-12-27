@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { applyCaptureToStore } from "../src/core/capture-apply";
 import { filterAndSortQueue } from "../src/core/queue";
 import { AccountStore, MemoryStorageAdapter } from "../src/core/storage";
 import { mergeCapture } from "../src/core/triage";
@@ -178,5 +179,31 @@ describe("account isolation", () => {
       sort: "oldest",
     });
     expect(quotes.map((item) => item.id)).toEqual(["quote:1900000000000000003"]);
+  });
+
+  it("reconciles a stored pending reply after a like interaction capture", async () => {
+    const store = new AccountStore(new MemoryStorageAdapter());
+    await store.setDetectedHandle("vipoliveiraxyz");
+    await applyCaptureToStore(
+      store,
+      captureResult({
+        items: [replyItem()],
+      }),
+    );
+
+    const pending = await store.getAccount("vipoliveiraxyz");
+    expect(pending.items["reply:1900000000000000001"]?.status).toBe("pending");
+
+    await applyCaptureToStore(
+      store,
+      captureResult({
+        items: [],
+        interactedTweetIds: ["1900000000000000001"],
+        capturedAt: "2026-12-22T12:10:00.000Z",
+      }),
+    );
+
+    const reconciled = await store.getAccount("vipoliveiraxyz");
+    expect(reconciled.items["reply:1900000000000000001"]?.status).toBe("replied");
   });
 });

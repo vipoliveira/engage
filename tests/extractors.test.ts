@@ -12,7 +12,7 @@ import { detectLoggedInHandle } from "../src/extractors/handle";
 import { parseXPage } from "../src/extractors/page";
 import { collectTweetArticles, parseTweetArticle } from "../src/extractors/tweet";
 import { mentionsUrl, notificationsUrl } from "../src/shared/urls";
-import { loadFixture } from "./helpers";
+import { captureResult, loadFixture, replyItem } from "./helpers";
 
 describe("DOM extraction", () => {
   it("detects the logged-in handle from the X chrome", () => {
@@ -99,6 +99,7 @@ describe("DOM extraction", () => {
       expect.arrayContaining([
         expect.objectContaining({
           tweetId: "1900000000000000202",
+          inReplyToTweetId: "1900000000000000201",
           inReplyToHandle: "ana_comment",
           conversationId: "1900000000000000200",
         }),
@@ -108,6 +109,139 @@ describe("DOM extraction", () => {
     const state = mergeCapture(emptyAccountState("vipoliveiraxyz"), result);
     expect(state.items["reply:1900000000000000201"]?.status).toBe("replied");
     expect(state.items["reply:1900000000000000203"]?.status).toBe("pending");
+  });
+
+  it("reconciles a stored pending reply when a later status scan sees the owner reply", () => {
+    const pending = mergeCapture(
+      emptyAccountState("vipoliveiraxyz"),
+      captureFromDocument(
+        loadFixture("notifications-replies.html"),
+        "https://x.com/notifications",
+        "2026-12-22T12:00:00.000Z",
+      ),
+    );
+    expect(pending.items["reply:1900000000000000001"]?.status).toBe("pending");
+
+    const stored = {
+      ...pending,
+      items: {
+        ...pending.items,
+        "reply:1900000000000000201": {
+          id: "reply:1900000000000000201",
+          type: "reply" as const,
+          status: "pending" as const,
+          authorHandle: "ana_comment",
+          authorName: "Ana Comment",
+          excerpt: "Fala sobre comunidade local.",
+          tweetId: "1900000000000000201",
+          conversationId: null,
+          inReplyToTweetId: null,
+          url: "https://x.com/ana_comment/status/1900000000000000201",
+          createdAt: "2026-12-22T10:05:00.000Z",
+          firstSeenAt: "2026-12-22T12:00:00.000Z",
+          lastSeenAt: "2026-12-22T12:00:00.000Z",
+          statusUpdatedAt: null,
+          unreadCount: null,
+        },
+        "reply:1900000000000000203": {
+          id: "reply:1900000000000000203",
+          type: "reply" as const,
+          status: "pending" as const,
+          authorHandle: "bruno_comment",
+          authorName: "Bruno Comment",
+          excerpt: "Quero o bastidor da apuração.",
+          tweetId: "1900000000000000203",
+          conversationId: null,
+          inReplyToTweetId: null,
+          url: "https://x.com/bruno_comment/status/1900000000000000203",
+          createdAt: "2026-12-22T10:12:00.000Z",
+          firstSeenAt: "2026-12-22T12:00:00.000Z",
+          lastSeenAt: "2026-12-22T12:00:00.000Z",
+          statusUpdatedAt: null,
+          unreadCount: null,
+        },
+      },
+    };
+
+    const afterThread = mergeCapture(
+      stored,
+      captureFromDocument(
+        loadFixture("status-thread.html"),
+        "https://x.com/vipoliveiraxyz/status/1900000000000000200",
+        "2026-12-22T12:30:00.000Z",
+      ),
+    );
+    expect(afterThread.items["reply:1900000000000000201"]?.status).toBe("replied");
+    expect(afterThread.items["reply:1900000000000000203"]?.status).toBe("pending");
+  });
+
+  it("marks a with_replies owner reply against the parent tweet and leaves unrelated replies pending", () => {
+    const result = captureFromDocument(
+      loadFixture("with-replies-answered.html"),
+      "https://x.com/vipoliveiraxyz/with_replies",
+      "2026-12-26T19:20:00.000Z",
+    );
+
+    expect(result.ownerReplies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          tweetId: "1900000000000000403",
+          inReplyToTweetId: "1900000000000000401",
+          inReplyToHandle: "marina_leitora",
+        }),
+      ]),
+    );
+
+    const pending = mergeCapture(
+      emptyAccountState("vipoliveiraxyz"),
+      captureResult({
+        items: [
+          replyItem({
+            tweetId: "1900000000000000401",
+            conversationId: null,
+            inReplyToTweetId: null,
+            url: "https://x.com/marina_leitora/status/1900000000000000401",
+            createdAt: "2026-12-26T18:00:00.000Z",
+          }),
+          replyItem({
+            authorHandle: "bruno_comment",
+            authorName: "Bruno Comment",
+            tweetId: "1900000000000000404",
+            conversationId: null,
+            inReplyToTweetId: null,
+            url: "https://x.com/bruno_comment/status/1900000000000000404",
+            createdAt: "2026-12-26T19:10:00.000Z",
+            excerpt: "Quero o bastidor da apuração.",
+          }),
+        ],
+      }),
+    );
+
+    const afterReplies = mergeCapture(pending, result, "2026-12-26T19:20:00.000Z");
+    expect(afterReplies.items["reply:1900000000000000401"]?.status).toBe("replied");
+    expect(afterReplies.items["reply:1900000000000000404"]?.status).toBe("pending");
+
+    const fresh = mergeCapture(emptyAccountState("vipoliveiraxyz"), result);
+    expect(fresh.items["reply:1900000000000000401"]?.status).toBe("replied");
+    expect(fresh.items["reply:1900000000000000404"]?.status).toBe("pending");
+  });
+
+  it("collects an isolated owner reply from /with_replies", () => {
+    const result = captureFromDocument(
+      loadFixture("with-replies-isolated.html"),
+      "https://x.com/vipoliveiraxyz/with_replies",
+      "2026-12-26T19:20:00.000Z",
+    );
+
+    expect(result.items).toEqual([]);
+    expect(result.ownerReplies).toEqual([
+      expect.objectContaining({
+        tweetId: "1900000000000000410",
+        inReplyToHandle: "marina_leitora",
+        inReplyToTweetId: null,
+        conversationId: null,
+      }),
+    ]);
   });
 
   it("collects recent owner posts from the profile timeline", () => {
@@ -130,7 +264,7 @@ describe("DOM extraction", () => {
     expect(parseXPage(notificationsUrl()).kind).toBe("notifications");
   });
 
-  it("keeps a pt-BR liked reply pending when the owner has not replied", () => {
+  it("does not enqueue a liked reply and reconciles an existing pending item", () => {
     const doc = loadFixture("notifications-ptbr-liked.html");
     expect(doc.querySelector('[data-testid="unlike"]')).not.toBeNull();
 
@@ -140,20 +274,79 @@ describe("DOM extraction", () => {
       "2026-12-27T12:00:00.000Z",
     );
 
-    expect(result.items).toEqual([
-      expect.objectContaining({
-        type: "reply",
-        authorHandle: "marina_leitora",
-        tweetId: "1900000000000000401",
+    expect(result.items).toEqual([]);
+    expect(result.interactedTweetIds).toEqual(["1900000000000000401"]);
+
+    const fresh = mergeCapture(emptyAccountState("vipoliveiraxyz"), result);
+    expect(fresh.items["reply:1900000000000000401"]).toBeUndefined();
+
+    const pending = mergeCapture(
+      emptyAccountState("vipoliveiraxyz"),
+      captureResult({
+        items: [
+          replyItem({
+            tweetId: "1900000000000000401",
+            conversationId: null,
+            inReplyToTweetId: null,
+            url: "https://x.com/marina_leitora/status/1900000000000000401",
+            createdAt: "2026-12-26T18:00:00.000Z",
+            excerpt: "Você curtiu, mas ainda não respondeu este comentário.",
+          }),
+        ],
       }),
-    ]);
-    expect(result.items[0]?.excerpt).toContain("ainda não respondeu");
+    );
+    expect(pending.items["reply:1900000000000000401"]?.status).toBe("pending");
 
+    const reconciled = mergeCapture(pending, result, "2026-12-27T12:05:00.000Z");
+    expect(reconciled.items["reply:1900000000000000401"]?.status).toBe("replied");
+  });
+
+  it("does not enqueue a reposted reply and reconciles an existing pending item", () => {
+    const doc = loadFixture("notifications-reposted.html");
+    expect(doc.querySelector('[data-testid="unretweet"]')).not.toBeNull();
+
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/notifications/mentions",
+      "2026-12-27T12:00:00.000Z",
+    );
+
+    expect(result.items).toEqual([]);
+    expect(result.interactedTweetIds).toEqual(["1900000000000000402"]);
+
+    const fresh = mergeCapture(emptyAccountState("vipoliveiraxyz"), result);
+    expect(fresh.items["reply:1900000000000000402"]).toBeUndefined();
+
+    const pending = mergeCapture(
+      emptyAccountState("vipoliveiraxyz"),
+      captureResult({
+        items: [
+          replyItem({
+            tweetId: "1900000000000000402",
+            conversationId: null,
+            inReplyToTweetId: null,
+            url: "https://x.com/marina_leitora/status/1900000000000000402",
+            createdAt: "2026-12-26T18:10:00.000Z",
+            excerpt: "Você repostou, mas ainda não respondeu este comentário.",
+          }),
+        ],
+      }),
+    );
+    const reconciled = mergeCapture(pending, result, "2026-12-27T12:05:00.000Z");
+    expect(reconciled.items["reply:1900000000000000402"]?.status).toBe("replied");
+  });
+
+  it("keeps a reply with no owner interaction in the pending queue", () => {
+    const result = captureFromDocument(
+      loadFixture("notifications-replies.html"),
+      "https://x.com/notifications",
+      "2026-12-22T12:00:00.000Z",
+    );
+
+    expect(result.interactedTweetIds).toEqual([]);
     const state = mergeCapture(emptyAccountState("vipoliveiraxyz"), result);
-    expect(state.items["reply:1900000000000000401"]?.status).toBe("pending");
-
-    const again = mergeCapture(state, result, "2026-12-27T12:05:00.000Z");
-    expect(again.items["reply:1900000000000000401"]?.status).toBe("pending");
+    expect(state.items["reply:1900000000000000001"]?.status).toBe("pending");
+    expect(state.items["reply:1900000000000000002"]?.status).toBe("pending");
   });
 
   it("parses a tweet whose full content is wrapped in div[role=link] and still ignores a nested quote card", () => {

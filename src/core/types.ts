@@ -55,6 +55,7 @@ export interface CaptureResult {
   pageUrl: string;
   items: CapturedItem[];
   ownerReplies: OwnerReplySignal[];
+  interactedTweetIds: string[];
   capturedAt: string;
   chatLocked: boolean;
   chatLockReason: string | null;
@@ -129,6 +130,7 @@ export function emptyCaptureResult(
     detectedHandle: null,
     items: [],
     ownerReplies: [],
+    interactedTweetIds: [],
     capturedAt: new Date().toISOString(),
     chatLocked: false,
     chatLockReason: null,
