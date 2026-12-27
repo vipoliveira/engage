@@ -286,9 +286,23 @@ body {
 .eg-text.is-clamp {
   display: -webkit-box;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.eg-excerpt-toggle {
+  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--eg-meta);
+  transition: color var(--eg-dur-hover) ease;
+}
+.eg-excerpt-toggle:hover { color: var(--eg-ink); }
+.eg-excerpt-toggle[hidden] { display: none; }
 
 .eg-actions { margin-top: 9px; display: flex; align-items: center; gap: 6px; }
 .eg-btn {
