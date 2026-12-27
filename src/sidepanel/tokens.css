@@ -1,0 +1,124 @@
+/* Engaje — tokens v1 · Direção C "Grade Suíça" (aprovada pelo Vinicius, PUBLICA pelo Gosto)
+   Side Panel do Chrome, 360–420px (referência 390px). v1 sem o botão Rascunho (fica para a v2). */
+
+@font-face {
+  font-family: 'Switzer';
+  src: url('./fonts/Switzer-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Switzer';
+  src: url('./fonts/Switzer-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./fonts/IBMPlexMono-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('./fonts/IBMPlexMono-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Cores */
+  --engaje-bg: #FFFFFF;            /* fundo do painel */
+  --engaje-hover: #F6F7F9;         /* linha da fila em hover */
+  --engaje-ink: #141414;           /* texto principal, linha forte do header, botão primário */
+  --engaje-on-ink: #FFFFFF;        /* texto sobre o botão primário */
+  --engaje-muted: #4B5563;         /* handles, contexto, sync, tipo, ações terciárias */
+  --engaje-line: #E5E7EB;          /* divisórias 1px entre itens */
+  --engaje-line-strong: #141414;   /* divisória sob o header */
+  --engaje-accent: #1D4ED8;        /* cobalto: aba ativa, ponto de pendências, tempo >= 1d, aviso não logado, foco */
+  --engaje-control-border: #767C86;/* borda de botões secundários, atualizar, ordenação */
+
+  /* Badge da extensão (chrome.action) */
+  --engaje-badge-bg: #1D4ED8;
+  --engaje-badge-text: #FFFFFF;
+
+  /* Tipografia */
+  --engaje-font-sans: 'Switzer', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --engaje-font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --engaje-weight-regular: 400;
+  --engaje-weight-medium: 500;
+  --engaje-numeric: tabular-nums;
+
+  --engaje-text-wordmark: 16px;
+  --engaje-text-counter: 20px;     /* número de pendências, mono */
+  --engaje-text-state-title: 22px; /* "Inbox zero" / "Você não está logado no X" */
+  --engaje-text-body: 13.5px;      /* texto do reply */
+  --engaje-text-ui: 13px;          /* nome, abas */
+  --engaje-text-handle: 12.5px;
+  --engaje-text-context: 12px;
+  --engaje-text-button: 12px;
+  --engaje-text-meta: 11.5px;      /* sync, tempo, contagens das abas (mono) */
+  --engaje-text-type: 11px;        /* "Reply" / "Repost" (mono) */
+  --engaje-leading-body: 1.45;
+  --engaje-leading-state: 1.5;
+
+  /* Espaçamento */
+  --engaje-space-1: 4px;
+  --engaje-space-2: 6px;
+  --engaje-space-3: 8px;
+  --engaje-space-4: 10px;
+  --engaje-space-5: 12px;
+  --engaje-space-6: 16px;          /* margem lateral do painel */
+  --engaje-space-7: 22px;
+
+  /* Painel */
+  --engaje-panel-min-width: 360px;
+  --engaje-panel-width: 390px;
+  --engaje-panel-max-width: 420px;
+  --engaje-panel-padding-x: 16px;
+
+  /* Item da fila */
+  --engaje-item-padding: 10px 16px 9px;
+  --engaje-item-actions-gap: 6px;
+  --engaje-item-actions-margin-top: 9px;
+
+  /* Controles */
+  --engaje-control-height: 26px;
+  --engaje-control-height-lg: 30px; /* botões dos estados vazios */
+  --engaje-icon-button: 26px;
+  --engaje-state-mark: 40px;
+
+  /* Bordas e raios */
+  --engaje-border-width: 1px;
+  --engaje-tab-indicator: 2px;
+  --engaje-radius: 0px;            /* Grade Suíça: cantos retos */
+
+  /* Foco visível (teclado) */
+  --engaje-focus-color: #1D4ED8;
+  --engaje-focus-width: 2px;
+  --engaje-focus-offset: 2px;
+}
+
+/* Utilitários */
+.engaje-mono,
+.engaje-tabular {
+  font-family: var(--engaje-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+.engaje-focusable:focus-visible,
+button:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: var(--engaje-focus-width) solid var(--engaje-focus-color);
+  outline-offset: var(--engaje-focus-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

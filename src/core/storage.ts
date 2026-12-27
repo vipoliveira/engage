@@ -105,10 +105,18 @@ export class AccountStore {
       ...meta,
       lastDetectedHandle: normalized,
       activeHandle: meta.handleOverride ? meta.activeHandle : normalized,
+      sessionLoggedIn: true,
     };
     if (!meta.handleOverride) {
       next.activeHandle = normalized;
     }
+    await this.saveMeta(next);
+    return next;
+  }
+
+  async setSessionLoggedIn(loggedIn: boolean): Promise<AppMeta> {
+    const meta = await this.getMeta();
+    const next = { ...meta, sessionLoggedIn: loggedIn };
     await this.saveMeta(next);
     return next;
   }

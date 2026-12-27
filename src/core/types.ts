@@ -1,7 +1,7 @@
 export type ItemType = "reply" | "repost";
 export type ItemStatus = "pending" | "replied" | "ignored";
 export type TypeFilter = "all" | ItemType;
-export type QueueSort = "oldest" | "newest";
+export type QueueSort = "oldest" | "newest" | "author";
 
 export interface QueueItem {
   id: string;
@@ -58,6 +58,7 @@ export interface AppMeta {
   activeHandle: string | null;
   handleOverride: string | null;
   lastDetectedHandle: string | null;
+  sessionLoggedIn: boolean | null;
 }
 
 export interface QueueFilters {
@@ -92,5 +93,6 @@ export function emptyMeta(): AppMeta {
     activeHandle: null,
     handleOverride: null,
     lastDetectedHandle: null,
+    sessionLoggedIn: null,
   };
 }

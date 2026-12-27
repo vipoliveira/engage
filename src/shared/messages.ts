@@ -16,6 +16,7 @@ export interface PanelState {
   items: QueueItem[];
   pendingCount: number;
   xTabOpen: boolean;
+  loggedIn: boolean;
 }
 
 export interface SyncResponse {

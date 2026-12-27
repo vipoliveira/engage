@@ -33,6 +33,10 @@ export function filterAndSortQueue(items: QueueItem[], filters: QueueFilters): Q
   });
 
   filtered.sort((a, b) => {
+    if (filters.sort === "author") {
+      const byHandle = a.authorHandle.localeCompare(b.authorHandle);
+      return byHandle !== 0 ? byHandle : a.id.localeCompare(b.id);
+    }
     const aTime = Date.parse(a.createdAt) || 0;
     const bTime = Date.parse(b.createdAt) || 0;
     if (aTime === bTime) {

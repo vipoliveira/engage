@@ -99,4 +99,18 @@ describe("queue filtering and sorting", () => {
       "reply:1",
     ]);
   });
+
+  it("sorts by author handle", () => {
+    const byAuthor = filterAndSortQueue(items, {
+      status: "pending",
+      type: "all",
+      authorQuery: "",
+      sort: "author",
+    });
+    expect(byAuthor.map((entry) => entry.authorHandle)).toEqual([
+      "bruno_comment",
+      "carla_repost",
+      "marina_leitora",
+    ]);
+  });
 });

@@ -1,4 +1,4 @@
-import { isUsableCapture } from "../core/capture-guard";
+import { isLoggedOutXPage, isUsableCapture } from "../core/capture-guard";
 import { pendingCount, listItems } from "../core/queue";
 import { AccountStore, ChromeLocalStorageAdapter } from "../core/storage";
 import { mergeCapture, setItemStatus } from "../core/triage";
@@ -31,7 +31,8 @@ async function updateBadge(): Promise<void> {
   }
   const account = await store.getAccount(handle);
   const count = pendingCount(listItems(account.items));
-  await chrome.action.setBadgeBackgroundColor({ color: "#1f4b3a" });
+  await chrome.action.setBadgeBackgroundColor({ color: "#1D4ED8" });
+  await chrome.action.setBadgeTextColor({ color: "#FFFFFF" });
   await chrome.action.setBadgeText({ text: count === 0 ? "" : String(count) });
 }
 
@@ -41,6 +42,11 @@ async function buildPanelState(): Promise<PanelState> {
   const account = activeHandle ? await store.getAccount(activeHandle) : null;
   const items = account ? listItems(account.items) : [];
   const tabs = await findXTabs();
+  const loggedOutTab = tabs.some((tab) => isLoggedOutXPage(tab.url ?? ""));
+  const loggedInTab = tabs.some((tab) => Boolean(tab.url) && !isLoggedOutXPage(tab.url ?? ""));
+  const loggedIn =
+    meta.sessionLoggedIn ??
+    (loggedInTab ? true : loggedOutTab ? false : Boolean(meta.lastDetectedHandle));
   return {
     meta,
     activeHandle,
@@ -48,17 +54,24 @@ async function buildPanelState(): Promise<PanelState> {
     items,
     pendingCount: pendingCount(items),
     xTabOpen: tabs.length > 0,
+    loggedIn,
   };
 }
 
 async function applyCapture(capture: CaptureResult): Promise<boolean> {
   if (capture.detectedHandle) {
     await store.setDetectedHandle(capture.detectedHandle);
+  } else if (isLoggedOutXPage(capture.pageUrl)) {
+    await store.setSessionLoggedIn(false);
   }
 
   if (!isUsableCapture(capture)) {
     await updateBadge();
     return false;
+  }
+
+  if (capture.detectedHandle) {
+    await store.setSessionLoggedIn(true);
   }
 
   const handle = await store.resolveActiveHandle();

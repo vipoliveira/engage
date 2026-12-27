@@ -58,5 +58,7 @@ await buildIife("src/content/content-script.ts", "content.js", "EngajeContent");
 
 copyFileSync(resolve(root, "manifest.json"), resolve(dist, "manifest.json"));
 cpSync(resolve(root, "public/icons"), resolve(dist, "icons"), { recursive: true });
+cpSync(resolve(root, "public/fonts"), resolve(dist, "fonts"), { recursive: true });
+copyFileSync(resolve(root, "src/sidepanel/tokens.css"), resolve(dist, "tokens.css"));
 
 console.log("Built unpacked extension in dist/");

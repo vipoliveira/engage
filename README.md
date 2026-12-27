@@ -50,9 +50,9 @@ Se o @ logado não for detectado, informe o handle no painel e salve.
 
 ## Uso
 
-- **Pendentes**, **Respondidos** e **Ignorados** separam a fila.
-- Filtros: tipo (`Todos`, `Replies`, `Reposts`), autor e ordem (`Mais antigos` / `Mais recentes`).
-- Cada item pendente tem **Abrir no X**, **Respondido** e **Ignorar**. Em Respondidos e Ignorados, **Pendente** devolve o item à fila.
+- A fila ativa usa as abas **Todos**, **Replies** e **Reposts**, com ordem **Mais antigos**, **Mais recentes** ou **Por autor**.
+- Cada item pendente tem **Abrir no X**, **Respondido** e **Ignorar**. Respondidos e Ignorados continuam acessíveis para devolver um item a **Pendente**.
+- Sem pendências, o painel mostra **Inbox zero**. Sem sessão no X, mostra **Você não está logado no X**.
 - O badge da barra mostra a quantidade de itens pendentes e some quando a fila está vazia.
 
 ## Estrutura
