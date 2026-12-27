@@ -112,7 +112,7 @@ const ICONS = {
   externalSm: `<svg class="i-ext" width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 9.8 9.8 4.2"/><path d="M5.2 4.2h4.6v4.6"/></svg>`,
   chev: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 4.7 2.8 2.8 2.8-2.8"/></svg>`,
   reply: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 2.6 2.1 5.1l2.5 2.5"/><path d="M2.1 5.1h5.3A2.5 2.5 0 0 1 9.9 7.6v1.8"/></svg>`,
-  repost: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.4h7.2L7.6 2.8"/><path d="M10 7.6H2.8l1.6 1.6"/></svg>`,
+  quote: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.1 8.4c0-2.2 1.1-3.6 3-4.3"/><path d="M7.1 8.4c0-2.2 1.1-3.6 3-4.3"/><path d="M2.4 8.4h2.2v2.1H2.4z"/><path d="M6.4 8.4h2.2v2.1H6.4z"/></svg>`,
   dm: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.6" y="2.6" width="8.8" height="6.8" rx="1.4"/><path d="m2.2 3.4 3.8 3 3.8-3"/></svg>`,
   syncState: `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.6 6.2A6 6 0 0 0 3.4 7.4"/><path d="M3.2 4.2v3.3h3.3"/><path d="M3.4 11.8a6 6 0 0 0 11.2-1.2"/><path d="M14.8 13.8v-3.3h-3.3"/></svg>`,
   at: `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="9" r="2.6"/><path d="M11.6 6.4v3.4a1.9 1.9 0 0 0 3.8 0V9a6.4 6.4 0 1 0-2.5 5.1"/></svg>`,
@@ -167,13 +167,13 @@ function escapeHtml(value: string): string {
 
 function itemTypeIcon(type: QueueItem["type"]): string {
   if (type === "reply") return ICONS.reply;
-  if (type === "repost") return ICONS.repost;
+  if (type === "quote") return ICONS.quote;
   return ICONS.dm;
 }
 
 function itemTypeLabel(type: QueueItem["type"]): string {
   if (type === "reply") return "Reply";
-  if (type === "repost") return "Repost";
+  if (type === "quote") return "Citação";
   return "DM";
 }
 
@@ -187,11 +187,11 @@ function itemBody(item: QueueItem): { context: string | null; text: string; mute
       clamp: true,
     };
   }
-  if (item.type === "repost") {
+  if (item.type === "quote") {
     if (!item.excerpt.trim()) {
-      return { context: null, text: "Repostou seu post sem comentário.", muted: true, clamp: false };
+      return { context: null, text: "Citou seu post.", muted: true, clamp: false };
     }
-    return { context: null, text: `"${item.excerpt}"`, muted: false, clamp: false };
+    return { context: null, text: item.excerpt, muted: false, clamp: false };
   }
   return {
     context: null,
@@ -336,7 +336,7 @@ function renderStateShell(options: {
   showTabs?: boolean;
   showRefresh?: boolean;
 }): string {
-  const types = { all: 0, reply: 0, repost: 0, dm: 0 };
+  const types = { all: 0, reply: 0, quote: 0, dm: 0 };
   return `
     <section class="eg-panel">
       ${renderHeader(0, false, options.showRefresh ?? true)}

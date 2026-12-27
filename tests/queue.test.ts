@@ -33,12 +33,12 @@ describe("queue filtering and sorting", () => {
       authorName: "Marina Leitora",
     }),
     item({
-      id: "repost:carla_repost:2",
-      type: "repost",
+      id: "quote:2",
+      type: "quote",
       tweetId: "2",
       createdAt: "2026-12-21T10:00:00.000Z",
-      authorHandle: "carla_repost",
-      authorName: "Carla Repost",
+      authorHandle: "lia_quote",
+      authorName: "Lia Quote",
     }),
     item({
       id: "reply:3",
@@ -69,10 +69,10 @@ describe("queue filtering and sorting", () => {
     const author = filterAndSortQueue(items, {
       status: "pending",
       type: "all",
-      authorQuery: "@carla",
+      authorQuery: "@lia",
       sort: "newest",
     });
-    expect(author.map((entry) => entry.id)).toEqual(["repost:carla_repost:2"]);
+    expect(author.map((entry) => entry.id)).toEqual(["quote:2"]);
   });
 
   it("sorts oldest first and newest first", () => {
@@ -84,7 +84,7 @@ describe("queue filtering and sorting", () => {
     });
     expect(oldest.map((entry) => entry.id)).toEqual([
       "reply:1",
-      "repost:carla_repost:2",
+      "quote:2",
       "reply:4",
     ]);
 
@@ -96,7 +96,7 @@ describe("queue filtering and sorting", () => {
     });
     expect(newest.map((entry) => entry.id)).toEqual([
       "reply:4",
-      "repost:carla_repost:2",
+      "quote:2",
       "reply:1",
     ]);
   });
@@ -110,7 +110,7 @@ describe("queue filtering and sorting", () => {
     });
     expect(byAuthor.map((entry) => entry.authorHandle)).toEqual([
       "bruno_comment",
-      "carla_repost",
+      "lia_quote",
       "marina_leitora",
     ]);
   });

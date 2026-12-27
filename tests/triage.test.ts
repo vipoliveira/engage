@@ -5,7 +5,7 @@ import type { OwnerReplySignal, QueueItem } from "../src/core/types";
 import { captureResult, replyItem } from "./helpers";
 
 describe("unreplied detection", () => {
-  it("ignores self-replies and self-reposts from the owner handle", () => {
+  it("ignores self-replies and self-quotes from the owner handle", () => {
     const state = mergeCapture(
       emptyAccountState("vipoliveiraxyz"),
       captureResult({
@@ -16,10 +16,10 @@ describe("unreplied detection", () => {
             tweetId: "1",
           }),
           {
-            type: "repost",
+            type: "quote",
             authorHandle: "@VipOliveiraXYZ",
             authorName: "Vip Oliveira",
-            excerpt: "próprio repost",
+            excerpt: "própria citação",
             tweetId: "2",
             conversationId: "2",
             inReplyToTweetId: null,

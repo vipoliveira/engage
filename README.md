@@ -1,6 +1,6 @@
 # Engage
 
-Extensão Chrome (Manifest V3) para listar e fazer a triagem de replies/comentários, reposts e DMs ainda não respondidos no X, com captura 100% local e sem custo de API.
+Extensão Chrome (Manifest V3) para listar e fazer a triagem de replies/comentários, citações e DMs ainda não respondidos no X, com captura 100% local e sem custo de API.
 
 A conta piloto é `@vipoliveiraxyz`. Todo o estado fica isolado por handle normalizado, para evoluir depois para um produto multi-conta. Esta versão não inclui billing, autenticação nem backend.
 
@@ -61,11 +61,11 @@ Se o @ logado não for detectado, informe o handle no painel e salve.
 ## Uso
 
 - Para liberar a fila, siga `@vipoliveiraxyz` no X e dê uma estrela em `vipoliveira/engage` no GitHub. A verificação é local, pelo DOM dessas páginas, e a extensão nunca clica em Seguir ou Star. A conta `@vipoliveiraxyz` entra direto.
-- A fila ativa usa as abas **Todos**, **Replies**, **Reposts** e **DMs**, com ordem compacta **Antigos**, **Recentes** ou **Autor**.
+- A fila ativa usa as abas **Todos**, **Replies**, **Citações** e **DMs**, com ordem compacta **Antigos**, **Recentes** ou **Autor**. Reposts puros, sem comentário, ficam de fora.
 - Atalhos: `↑`/`↓` movem o foco, `Enter` abre no X, `E` marca Respondido, `I` ignora. **Desfazer** no toast restaura o item.
 - Cada item pendente tem **Abrir no X**, **Respondido** e **Ignorar**. DMs abrem a conversa em `x.com/messages/...`.
 - Sem pendências depois da varredura, o painel mostra **Tudo em dia**. Sem sessão no X, mostra **Você não está logado no X**.
-- Se o X Chat pedir PIN ou estiver indisponível, a varredura segue com replies e reposts e mostra um aviso discreto.
+- Se o X Chat pedir PIN ou estiver indisponível, a varredura segue com replies e citações e mostra um aviso discreto.
 - O badge da barra mostra a quantidade de itens pendentes e some quando a fila está vazia.
 
 ## Estrutura

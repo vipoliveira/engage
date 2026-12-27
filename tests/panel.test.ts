@@ -45,10 +45,10 @@ describe("four-tab queue filtering", () => {
   const items = [
     item({ id: "reply:1", tweetId: "1" }),
     item({
-      id: "repost:carla_repost:2",
-      type: "repost",
+      id: "quote:2",
+      type: "quote",
       tweetId: "2",
-      authorHandle: "carla_repost",
+      authorHandle: "lia_quote",
     }),
     item({
       id: "dm:111-222",
@@ -61,19 +61,27 @@ describe("four-tab queue filtering", () => {
     }),
   ];
 
-  it("counts and filters Todos, Replies, Reposts, and DMs", () => {
+  it("counts and filters Todos, Replies, Citações, and DMs", () => {
     expect(typeCounts(items, "pending")).toEqual({
       all: 3,
       reply: 1,
-      repost: 1,
+      quote: 1,
       dm: 1,
     });
     expect(TYPE_TAB_LABEL).toEqual({
       all: "Todos",
       reply: "Replies",
-      repost: "Reposts",
+      quote: "Citações",
       dm: "DMs",
     });
+
+    const quotes = filterAndSortQueue(items, {
+      status: "pending",
+      type: "quote",
+      authorQuery: "",
+      sort: "oldest",
+    });
+    expect(quotes.map((entry) => entry.id)).toEqual(["quote:2"]);
 
     const dms = filterAndSortQueue(items, {
       status: "pending",
@@ -100,9 +108,9 @@ describe("four-tab queue filtering", () => {
   it("updates inbox zero and logged-out copy to include DMs while keeping the safety note", () => {
     expect(INBOX_ZERO_TITLE).toBe("Tudo em dia");
     expect(INBOX_ZERO_COPY).toBe(
-      "Nenhum reply, repost ou DM pendente na sua fila agora.",
+      "Nenhum reply, citação ou DM pendente na sua fila agora.",
     );
-    expect(LOGGED_OUT_COPY).toContain("replies, reposts e DMs");
+    expect(LOGGED_OUT_COPY).toContain("replies, citações e DMs");
     expect(SAFETY_NOTE).toBe(
       "Nada é enviado em seu nome. O Engage só lê a fila e abre o post para você responder.",
     );

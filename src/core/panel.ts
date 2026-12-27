@@ -1,11 +1,11 @@
 import type { QueueItem, QueueSort, TypeFilter } from "./types";
 
-export const TYPE_FILTERS: TypeFilter[] = ["all", "reply", "repost", "dm"];
+export const TYPE_FILTERS: TypeFilter[] = ["all", "reply", "quote", "dm"];
 
 export const TYPE_TAB_LABEL: Record<TypeFilter, string> = {
   all: "Todos",
   reply: "Replies",
-  repost: "Reposts",
+  quote: "Citações",
   dm: "DMs",
 };
 
@@ -22,11 +22,11 @@ export const SORT_TITLE: Record<QueueSort, string> = {
 };
 
 export const INBOX_ZERO_TITLE = "Tudo em dia";
-export const INBOX_ZERO_COPY = "Nenhum reply, repost ou DM pendente na sua fila agora.";
+export const INBOX_ZERO_COPY = "Nenhum reply, citação ou DM pendente na sua fila agora.";
 export const EMPTY_VERIFY_CTA = "Verificar novamente";
 
 export const LOGGED_OUT_COPY =
-  "O Engage lê seus replies, reposts e DMs pela sessão aberta no x.com deste navegador. Entre na sua conta para carregar a fila.";
+  "O Engage lê seus replies, citações e DMs pela sessão aberta no x.com deste navegador. Entre na sua conta para carregar a fila.";
 
 export const SAFETY_NOTE =
   "Nada é enviado em seu nome. O Engage só lê a fila e abre o post para você responder.";
@@ -38,7 +38,7 @@ export const MISSING_HANDLE_SAVE = "Salvar";
 export const MISSING_HANDLE_ERROR = "Use só letras, números e _.";
 export const EMPTY_SYNC_TITLE = "Sincronize pelas notificações";
 export const EMPTY_SYNC_COPY =
-  "Abra suas notificações no X para trazer replies, reposts e DMs pendentes.";
+  "Abra suas notificações no X para trazer replies, citações e DMs pendentes.";
 
 export function shouldPromptMissingHandle(panel: {
   loggedIn: boolean;
@@ -64,7 +64,7 @@ export function typeCounts(items: QueueItem[], status: QueueItem["status"]): Rec
   return {
     all: scoped.length,
     reply: scoped.filter((item) => item.type === "reply").length,
-    repost: scoped.filter((item) => item.type === "repost").length,
+    quote: scoped.filter((item) => item.type === "quote").length,
     dm: scoped.filter((item) => item.type === "dm").length,
   };
 }

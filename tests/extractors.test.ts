@@ -46,7 +46,7 @@ describe("DOM extraction", () => {
     expect(mentions.items).toHaveLength(2);
   });
 
-  it("extracts reposts from social context and notification cells", () => {
+  it("discards pure reposts from social context tweet cards and notification cells", () => {
     const doc = loadFixture("notifications-reposts.html");
     const result = captureFromDocument(
       doc,
@@ -54,11 +54,33 @@ describe("DOM extraction", () => {
       "2026-12-22T12:00:00.000Z",
     );
 
-    const reposts = result.items.filter((item) => item.type === "repost");
-    expect(reposts.map((item) => `${item.authorHandle}:${item.tweetId}`).sort()).toEqual([
-      "carla_repost:1900000000000000100",
-      "pedro_share:1900000000000000102",
+    expect(result.items).toEqual([]);
+    expect(result.items.some((item) => item.authorHandle === "carla_repost")).toBe(false);
+    expect(result.items.some((item) => item.authorHandle === "pedro_share")).toBe(false);
+  });
+
+  it("captures quote reposts with commentary and quote notifications for the owner", () => {
+    const doc = loadFixture("notifications-quotes.html");
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/notifications",
+      "2026-12-22T12:00:00.000Z",
+    );
+
+    expect(result.items.map((item) => `${item.type}:${item.authorHandle}:${item.tweetId}`).sort()).toEqual([
+      "quote:lia_quote:1900000000000000003",
+      "quote:nilo_quote:1900000000000000005",
     ]);
+    expect(result.items.find((item) => item.authorHandle === "lia_quote")?.excerpt).toContain(
+      "triagem local",
+    );
+    expect(result.items.some((item) => item.authorHandle === "carla_repost")).toBe(false);
+    expect(result.items.some((item) => item.authorHandle === "pedro_share")).toBe(false);
+    expect(result.items.some((item) => item.authorHandle === "mudo_quote")).toBe(false);
+
+    const state = mergeCapture(emptyAccountState("vipoliveiraxyz"), result);
+    expect(state.items["quote:1900000000000000003"]?.type).toBe("quote");
+    expect(state.items["quote:1900000000000000005"]?.status).toBe("pending");
   });
 
   it("extracts thread comments and owner replies from a status page", () => {
@@ -280,7 +302,7 @@ describe("DOM extraction", () => {
     expect(result.items).toEqual([]);
   });
 
-  it("keeps replies, mentions, quotes, and reposts directed at the logged-in handle", () => {
+  it("keeps replies, mentions, and quote reposts directed at the logged-in handle", () => {
     const doc = loadFixture("notifications-directed-mix.html");
     const result = captureFromDocument(
       doc,
@@ -289,12 +311,11 @@ describe("DOM extraction", () => {
     );
 
     expect(result.items.map((item) => `${item.type}:${item.authorHandle}:${item.tweetId}`).sort()).toEqual([
+      "quote:lia_quote:1900000000000000003",
+      "quote:nilo_quote:1900000000000000005",
       "reply:joao_pauta:1900000000000000002",
-      "reply:lia_quote:1900000000000000003",
       "reply:marina_leitora:1900000000000000001",
-      "reply:nilo_quote:1900000000000000005",
       "reply:rita_mention:1900000000000000004",
-      "repost:carla_repost:1900000000000000100",
     ]);
     expect(result.items.some((item) => item.authorHandle === "condzxyz")).toBe(false);
     expect(result.items.some((item) => item.tweetId === "2118834324308983984")).toBe(false);
@@ -349,7 +370,7 @@ describe("DOM extraction", () => {
     expect(detectLoggedInHandle(doc)).toBe("vipoliveiraxyz");
   });
 
-  it("extracts reply and repost notification blocks without data-testid", () => {
+  it("extracts reply notification blocks without data-testid and discards pure reposts", () => {
     const doc = loadFixture("notifications-no-testid.html");
     const result = captureFromDocument(
       doc,
@@ -359,7 +380,6 @@ describe("DOM extraction", () => {
 
     expect(result.items.map((item) => `${item.type}:${item.authorHandle}:${item.tweetId}`).sort()).toEqual([
       "reply:carla_reply:2136982056299028761",
-      "repost:pedro_share:1900000000000000102",
     ]);
     expect(result.items.find((item) => item.type === "reply")?.createdAt).toBe(
       "2026-12-27T00:26:40.085Z",

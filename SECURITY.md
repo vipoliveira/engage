@@ -12,7 +12,7 @@ Include a description of the issue, steps to reproduce, affected version or comm
 
 ## Security and privacy model
 
-Engage is a Chrome Manifest V3 extension that triages unreplied X replies, reposts, and DMs.
+Engage is a Chrome Manifest V3 extension that triages unreplied X replies, quote posts, and DMs.
 
 - **100% local execution.** Capture and triage run in the browser against the DOM of pages on `x.com` (and `twitter.com` when that host is used). The free unlock gate also reads the local DOM of `https://github.com/vipoliveira/engage` to see whether the Star control is already in the starred state. There is no Engage backend.
 - **Zero X API calls and zero external servers or telemetry.** The extension does not call the X API, does not send analytics, and does not contact any remote service operated by this project.
