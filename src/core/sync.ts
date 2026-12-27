@@ -5,6 +5,47 @@ export const NOTIFICATIONS_SYNC_NOTICE =
 
 export const OPEN_NOTIFICATIONS_CTA = "Abrir notificações no X";
 
+export const SYNCING_LABEL = "Sincronizando…";
+
+export type SyncProgressStage = "locating" | "injecting" | "reading" | "updating";
+
+export const SYNC_PROGRESS_VALUE: Record<SyncProgressStage, number> = {
+  locating: 20,
+  injecting: 45,
+  reading: 70,
+  updating: 90,
+};
+
+export function headerSyncLabel(syncing: boolean, idleLabel: string): string {
+  return syncing ? SYNCING_LABEL : idleLabel;
+}
+
+export function syncProgressPercent(stage: SyncProgressStage | null): number | null {
+  if (!stage) return null;
+  return SYNC_PROGRESS_VALUE[stage];
+}
+
+export function createSyncGuard(): {
+  tryStart: () => boolean;
+  finish: () => void;
+  isSyncing: () => boolean;
+} {
+  let syncing = false;
+  return {
+    tryStart() {
+      if (syncing) return false;
+      syncing = true;
+      return true;
+    },
+    finish() {
+      syncing = false;
+    },
+    isSyncing() {
+      return syncing;
+    },
+  };
+}
+
 export interface SyncTabLike {
   id?: number | undefined;
   url?: string | undefined;

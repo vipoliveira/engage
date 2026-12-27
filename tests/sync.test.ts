@@ -2,11 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import {
   captureFromTabWithInjection,
   capturesIncludeNotifications,
+  createSyncGuard,
   emptyQueueView,
+  headerSyncLabel,
   isNotificationsUrl,
   NOTIFICATIONS_SYNC_NOTICE,
   OPEN_NOTIFICATIONS_CTA,
   orderTabsForSync,
+  SYNCING_LABEL,
+  syncProgressPercent,
   tabSyncRank,
 } from "../src/core/sync";
 
@@ -86,5 +90,31 @@ describe("non-notifications sync state", () => {
     ).toBe("inbox-zero");
     expect(NOTIFICATIONS_SYNC_NOTICE).toContain("x.com/notifications");
     expect(OPEN_NOTIFICATIONS_CTA).toBe("Abrir notificações no X");
+  });
+});
+
+describe("syncing UI state", () => {
+  it("replaces the idle sync label while a sync is in progress", () => {
+    expect(headerSyncLabel(false, "Sincronizado há 3 min")).toBe("Sincronizado há 3 min");
+    expect(headerSyncLabel(true, "Sincronizado há 3 min")).toBe(SYNCING_LABEL);
+    expect(SYNCING_LABEL).toBe("Sincronizando…");
+  });
+
+  it("advances determinate progress across locating, injecting, reading, and updating", () => {
+    expect(syncProgressPercent(null)).toBeNull();
+    expect(syncProgressPercent("locating")).toBe(20);
+    expect(syncProgressPercent("injecting")).toBe(45);
+    expect(syncProgressPercent("reading")).toBe(70);
+    expect(syncProgressPercent("updating")).toBe(90);
+  });
+
+  it("blocks a second sync until the in-flight sync finishes", () => {
+    const guard = createSyncGuard();
+    expect(guard.tryStart()).toBe(true);
+    expect(guard.isSyncing()).toBe(true);
+    expect(guard.tryStart()).toBe(false);
+    guard.finish();
+    expect(guard.isSyncing()).toBe(false);
+    expect(guard.tryStart()).toBe(true);
   });
 });

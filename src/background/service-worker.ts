@@ -7,6 +7,7 @@ import {
   isNotificationsUrl,
   NOTIFICATIONS_SYNC_NOTICE,
   orderTabsForSync,
+  type SyncProgressStage,
 } from "../core/sync";
 import { mergeCapture, setItemStatus } from "../core/triage";
 import { normalizeHandle } from "../core/handles";
@@ -92,6 +93,14 @@ async function applyCapture(capture: CaptureResult): Promise<boolean> {
   return true;
 }
 
+async function reportSyncProgress(stage: SyncProgressStage): Promise<void> {
+  try {
+    await chrome.runtime.sendMessage({ type: "SYNC_PROGRESS", stage } satisfies ExtensionMessage);
+  } catch {
+    // The side panel may be closed while a sync is running.
+  }
+}
+
 async function captureFromTab(tab: chrome.tabs.Tab): Promise<CaptureResult | null> {
   if (!tab.id) return null;
   const tabId = tab.id;
@@ -101,6 +110,7 @@ async function captureFromTab(tab: chrome.tabs.Tab): Promise<CaptureResult | nul
         type: "START_CAPTURE",
       } satisfies ExtensionMessage)) as CaptureResult | undefined,
     async () => {
+      await reportSyncProgress("injecting");
       await chrome.scripting.executeScript({
         target: { tabId },
         files: ["content.js"],
@@ -110,6 +120,7 @@ async function captureFromTab(tab: chrome.tabs.Tab): Promise<CaptureResult | nul
 }
 
 async function syncOpenTabs(): Promise<SyncResponse> {
+  await reportSyncProgress("locating");
   const tabs = await findXTabs();
   if (tabs.length === 0) {
     return {
@@ -126,10 +137,12 @@ async function syncOpenTabs(): Promise<SyncResponse> {
   let captured = false;
   let sawTab = false;
   for (const tab of ordered) {
+    await reportSyncProgress("reading");
     const result = await captureFromTab(tab);
     if (!result) continue;
     sawTab = true;
     captures.push(result);
+    await reportSyncProgress("updating");
     if (await applyCapture(result)) {
       captured = true;
     }
@@ -196,6 +209,8 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendRe
         return buildPanelState();
       case "SYNC":
         return syncOpenTabs();
+      case "SYNC_PROGRESS":
+        return { ok: true };
       case "OPEN_NOTIFICATIONS":
         await openNotifications();
         return { ok: true };
