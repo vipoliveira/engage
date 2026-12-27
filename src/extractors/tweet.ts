@@ -20,6 +20,8 @@ export interface ParsedTweet {
   conversationId: string | null;
   isRepost: boolean;
   isPinned: boolean;
+  quotedHandle: string | null;
+  quotedTweetId: string | null;
   reposterHandle: string | null;
   reposterName: string | null;
 }
@@ -240,6 +242,38 @@ function parseTweetText(article: Element): string {
   return textOf(clone);
 }
 
+function parseQuotedStatus(article: Element): { handle: string; tweetId: string } | null {
+  const outerId = parseStatusLink(article)?.tweetId ?? null;
+  for (const node of queryAll(article, 'article, [data-testid="quoteTweet"], div[role="link"]')) {
+    if (!isQuoteCard(article, node)) continue;
+    for (const link of queryAll(node, 'a[href*="/status/"]')) {
+      const parsed = parseStatusHref(link.getAttribute("href"));
+      if (parsed && parsed.tweetId !== outerId) return parsed;
+    }
+  }
+  return null;
+}
+
+export function tweetMentionsHandle(
+  article: Element,
+  tweet: Pick<ParsedTweet, "excerpt" | "inReplyToHandle">,
+  handle: string,
+): boolean {
+  const owner = usableHandle(handle);
+  if (!owner) return false;
+  if (tweet.inReplyToHandle && tweet.inReplyToHandle === owner) return true;
+
+  const mention = new RegExp(`(^|[^A-Za-z0-9_])@${owner}(?![A-Za-z0-9_])`, "i");
+  if (mention.test(tweet.excerpt)) return true;
+
+  for (const link of outerMatches(article, "a[href]")) {
+    const href = link.getAttribute("href");
+    if (parseStatusHref(href)) continue;
+    if (usableHandle(parseHandleHref(href)) === owner) return true;
+  }
+  return false;
+}
+
 function parseReplyTarget(article: Element): string | null {
   const replyLine = outerMatches(article, "div, span").find((node) =>
     REPLY_TARGET_LINE.test(textOf(node)),
@@ -336,6 +370,7 @@ export function parseTweetArticle(
   const time = outerQuery(article, "time")?.getAttribute("datetime") ?? "";
   const excerpt = parseTweetText(article);
   const social = parseSocialContext(article);
+  const quoted = parseQuotedStatus(article);
 
   return {
     tweetId: status.tweetId,
@@ -348,6 +383,8 @@ export function parseTweetArticle(
     conversationId,
     isRepost: social.isRepost,
     isPinned: isPinnedTweetArticle(article),
+    quotedHandle: quoted?.handle ?? null,
+    quotedTweetId: quoted?.tweetId ?? null,
     reposterHandle: social.handle,
     reposterName: social.name,
   };

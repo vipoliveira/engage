@@ -7,13 +7,30 @@ import { parseStatusHref, queryAll, textOf } from "./dom";
 import { detectFollowingCreator } from "./follow";
 import { detectLoggedInHandle } from "./handle";
 import { parseXPage } from "./page";
-import { collectTweetArticles, parseTweetArticle, type ParsedTweet } from "./tweet";
+import {
+  collectTweetArticles,
+  parseTweetArticle,
+  tweetMentionsHandle,
+  type ParsedTweet,
+} from "./tweet";
 
 const REPOST_NOTIFICATION =
   /\b(reposted|repostou|repostaram)\b/i;
 
 const REPLY_NOTIFICATION =
   /\b(replied|respondeu|respondendo|commented|comentou)\b/i;
+
+const MENTION_NOTIFICATION =
+  /\bmentioned you\b|\bmencionou voc[eê]|\bte mencionou\b/i;
+
+const QUOTE_NOTIFICATION =
+  /\b(quoted|citou)\b/i;
+
+const YOUR_POST_NOTIFICATION =
+  /\b(your (post|tweet|photo|video)|seu (post|tweet)|sua (publica[cç][aã]o|foto)|ao seu post)\b/i;
+
+const NEW_POST_NOTIFICATION =
+  /\b(new post notifications?(?: for)?|new posts? from|novos? posts? de|notifica(?:ç|c)(?:ões|oes) de novos? posts?)\b/i;
 
 function toCapturedReply(tweet: ParsedTweet, conversationId: string | null): CapturedItem {
   return {
@@ -47,7 +64,20 @@ function toCapturedRepost(tweet: ParsedTweet): CapturedItem | null {
   };
 }
 
+function isDirectedAtOwner(
+  article: Element,
+  tweet: ParsedTweet,
+  ownerHandle: string | null,
+): boolean {
+  if (!ownerHandle) return false;
+  if (handlesEqual(tweet.authorHandle, ownerHandle)) return false;
+  if (tweet.inReplyToHandle && handlesEqual(tweet.inReplyToHandle, ownerHandle)) return true;
+  if (tweet.quotedHandle && handlesEqual(tweet.quotedHandle, ownerHandle)) return true;
+  return tweetMentionsHandle(article, tweet, ownerHandle);
+}
+
 function shouldCaptureReply(
+  article: Element,
   tweet: ParsedTweet,
   ownerHandle: string | null,
   pageKind: ReturnType<typeof parseXPage>["kind"],
@@ -56,26 +86,11 @@ function shouldCaptureReply(
   if (ownerHandle && handlesEqual(tweet.authorHandle, ownerHandle)) return false;
   if (tweet.isRepost) return false;
 
-  if (pageKind === "notifications" || pageKind === "mentions") {
+  if (pageKind === "status" && ownerHandle && pageHandle && handlesEqual(pageHandle, ownerHandle)) {
     return true;
   }
 
-  if (pageKind === "status") {
-    if (ownerHandle && tweet.inReplyToHandle && handlesEqual(tweet.inReplyToHandle, ownerHandle)) {
-      return true;
-    }
-    if (ownerHandle && pageHandle && handlesEqual(pageHandle, ownerHandle)) {
-      return true;
-    }
-    if (tweet.inReplyToHandle) return true;
-    return Boolean(ownerHandle);
-  }
-
-  if (ownerHandle && tweet.inReplyToHandle && handlesEqual(tweet.inReplyToHandle, ownerHandle)) {
-    return true;
-  }
-
-  return false;
+  return isDirectedAtOwner(article, tweet, ownerHandle);
 }
 
 function collectOwnerReplies(
@@ -116,7 +131,15 @@ function looksLikeNotificationBlock(node: Element): boolean {
   if (node.querySelector("article") && isTweetLikeArticle(node.querySelector("article")!)) return false;
   const label = textOf(node);
   if (!label) return false;
-  if (!REPOST_NOTIFICATION.test(label) && !REPLY_NOTIFICATION.test(label)) return false;
+  if (NEW_POST_NOTIFICATION.test(label)) return false;
+  if (
+    !REPOST_NOTIFICATION.test(label) &&
+    !REPLY_NOTIFICATION.test(label) &&
+    !MENTION_NOTIFICATION.test(label) &&
+    !QUOTE_NOTIFICATION.test(label)
+  ) {
+    return false;
+  }
   return Boolean(node.querySelector('a[href*="/status/"]'));
 }
 
@@ -186,11 +209,15 @@ function extractRepostNotifications(
     if (cell.querySelector('article[data-testid="tweet"]') || isTweetLikeArticle(cell)) continue;
     const label = textOf(cell);
     if (!REPOST_NOTIFICATION.test(label)) continue;
+    if (NEW_POST_NOTIFICATION.test(label)) continue;
+    if (!ownerHandle) continue;
+    if (!YOUR_POST_NOTIFICATION.test(label) && !statusTargetsOwner(cell, ownerHandle)) continue;
 
     const actor = actorFromNotificationCell(cell);
-    const status = statusFromNotificationCell(cell, null);
+    const status = statusFromNotificationCell(cell, ownerHandle);
     if (!actor || !status) continue;
-    if (ownerHandle && handlesEqual(actor.handle, ownerHandle)) continue;
+    if (handlesEqual(actor.handle, ownerHandle)) continue;
+    if (!handlesEqual(status.handle, ownerHandle)) continue;
 
     items.push({
       type: "repost",
@@ -220,6 +247,68 @@ function extractReplyNotifications(
     const label = textOf(cell);
     if (!REPLY_NOTIFICATION.test(label)) continue;
     if (REPOST_NOTIFICATION.test(label)) continue;
+
+    if (NEW_POST_NOTIFICATION.test(label)) continue;
+    if (!notificationTargetsOwner(label, ownerHandle)) continue;
+
+    const actor = actorFromNotificationCell(cell);
+    const status = statusFromNotificationCell(cell, actor?.handle ?? null);
+    if (!actor || !status) continue;
+    if (ownerHandle && handlesEqual(actor.handle, ownerHandle)) continue;
+
+    items.push({
+      type: "reply",
+      authorHandle: actor.handle,
+      authorName: actor.name,
+      excerpt: label,
+      tweetId: status.tweetId,
+      conversationId: null,
+      inReplyToTweetId: null,
+      url: statusUrl(status.handle, status.tweetId),
+      createdAt: notificationCreatedAt(cell, status.tweetId),
+      unreadCount: null,
+    });
+  }
+
+  return items;
+}
+
+function statusTargetsOwner(cell: Element, ownerHandle: string): boolean {
+  return queryAll(cell, 'a[href*="/status/"]').some((link) => {
+    const parsed = parseStatusHref(link.getAttribute("href"));
+    return Boolean(parsed && handlesEqual(parsed.handle, ownerHandle));
+  });
+}
+
+function notificationTargetsOwner(label: string, ownerHandle: string | null): boolean {
+  if (YOUR_POST_NOTIFICATION.test(label) || MENTION_NOTIFICATION.test(label)) return true;
+  if (!ownerHandle) return false;
+  const mention = new RegExp(`(^|[^A-Za-z0-9_])@${ownerHandle}(?![A-Za-z0-9_])`, "i");
+  return mention.test(label);
+}
+
+function extractDirectedNotifications(
+  doc: Document,
+  ownerHandle: string | null,
+  kind: "mention" | "quote",
+): CapturedItem[] {
+  const items: CapturedItem[] = [];
+  const pattern = kind === "mention" ? MENTION_NOTIFICATION : QUOTE_NOTIFICATION;
+
+  for (const cell of notificationCells(doc)) {
+    if (cell.querySelector('article[data-testid="tweet"]') || isTweetLikeArticle(cell)) continue;
+    const label = textOf(cell);
+    if (!pattern.test(label)) continue;
+    if (NEW_POST_NOTIFICATION.test(label)) continue;
+    if (REPOST_NOTIFICATION.test(label) || REPLY_NOTIFICATION.test(label)) continue;
+    if (
+      kind === "quote" &&
+      !notificationTargetsOwner(label, ownerHandle) &&
+      !(ownerHandle && statusTargetsOwner(cell, ownerHandle))
+    ) {
+      continue;
+    }
+    if (kind === "mention" && !notificationTargetsOwner(label, ownerHandle)) continue;
 
     const actor = actorFromNotificationCell(cell);
     const status = statusFromNotificationCell(cell, actor?.handle ?? null);
@@ -310,19 +399,25 @@ export function captureFromDocument(
   const page = parseXPage(pageUrl);
   const conversationId = page.statusId;
   const articles = collectTweetArticles(doc);
-  const tweets = articles
-    .map((article) => parseTweetArticle(article, conversationId))
+  const parsedTweets = articles.map((article) => ({
+    article,
+    tweet: parseTweetArticle(article, conversationId),
+  }));
+  const tweets = parsedTweets
+    .map((entry) => entry.tweet)
     .filter((tweet): tweet is ParsedTweet => tweet !== null);
 
   const items: CapturedItem[] = [];
   const seen = new Set<string>();
 
   if (page.kind !== "messages") {
-    for (const tweet of tweets) {
+    for (const { article, tweet } of parsedTweets) {
+      if (!tweet) continue;
       if (tweet.isRepost) {
+        if (!ownerHandle || !handlesEqual(tweet.authorHandle, ownerHandle)) continue;
         const repost = toCapturedRepost(tweet);
         if (!repost) continue;
-        if (ownerHandle && handlesEqual(repost.authorHandle, ownerHandle)) continue;
+        if (handlesEqual(repost.authorHandle, ownerHandle)) continue;
         const key = `repost:${repost.authorHandle}:${repost.tweetId}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -330,7 +425,7 @@ export function captureFromDocument(
         continue;
       }
 
-      if (!shouldCaptureReply(tweet, ownerHandle, page.kind, page.handle)) continue;
+      if (!shouldCaptureReply(article, tweet, ownerHandle, page.kind, page.handle)) continue;
       const key = `reply:${tweet.tweetId}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -339,6 +434,18 @@ export function captureFromDocument(
 
     if (page.kind === "notifications" || page.kind === "mentions") {
       for (const extra of extractReplyNotifications(doc, ownerHandle)) {
+        const key = `reply:${extra.tweetId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push(extra);
+      }
+      for (const extra of extractDirectedNotifications(doc, ownerHandle, "mention")) {
+        const key = `reply:${extra.tweetId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push(extra);
+      }
+      for (const extra of extractDirectedNotifications(doc, ownerHandle, "quote")) {
         const key = `reply:${extra.tweetId}`;
         if (seen.has(key)) continue;
         seen.add(key);

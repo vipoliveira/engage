@@ -240,14 +240,65 @@ describe("DOM extraction", () => {
       "2026-12-27T13:26:40.085Z",
     );
     expect(result.detectedHandle).toBeNull();
-    expect(result.items).toEqual([
-      expect.objectContaining({
-        type: "reply",
-        authorHandle: "sseraphini",
-        tweetId: "2136982056299028761",
-        createdAt: "2026-12-27T00:26:40.085Z",
-      }),
+    expect(result.items).toEqual([]);
+  });
+
+  it("discards standalone third-party posts, X Articles, ads, and recommendations on All notifications", () => {
+    const doc = loadFixture("notifications-standalone-article.html");
+    const all = captureFromDocument(doc, "https://x.com/notifications", "2026-12-27T12:00:00.000Z");
+    const mentions = captureFromDocument(
+      doc,
+      "https://x.com/notifications/mentions",
+      "2026-12-27T12:00:00.000Z",
+    );
+
+    expect(all.items).toEqual([]);
+    expect(mentions.items).toEqual([]);
+  });
+
+  it("discards pt-BR bell new-post notifications from followed accounts", () => {
+    const doc = loadFixture("notifications-bell-ptbr.html");
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/notifications",
+      "2026-12-27T12:00:00.000Z",
+    );
+
+    expect(result.detectedHandle).toBe("vipoliveiraxyz");
+    expect(result.items).toEqual([]);
+  });
+
+  it("discards EN bell new-post notifications from followed accounts", () => {
+    const doc = loadFixture("notifications-bell-en.html");
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/notifications",
+      "2026-12-27T12:00:00.000Z",
+    );
+
+    expect(result.detectedHandle).toBe("vipoliveiraxyz");
+    expect(result.items).toEqual([]);
+  });
+
+  it("keeps replies, mentions, quotes, and reposts directed at the logged-in handle", () => {
+    const doc = loadFixture("notifications-directed-mix.html");
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/notifications",
+      "2026-12-27T12:00:00.000Z",
+    );
+
+    expect(result.items.map((item) => `${item.type}:${item.authorHandle}:${item.tweetId}`).sort()).toEqual([
+      "reply:joao_pauta:1900000000000000002",
+      "reply:lia_quote:1900000000000000003",
+      "reply:marina_leitora:1900000000000000001",
+      "reply:nilo_quote:1900000000000000005",
+      "reply:rita_mention:1900000000000000004",
+      "repost:carla_repost:1900000000000000100",
     ]);
+    expect(result.items.some((item) => item.authorHandle === "condzxyz")).toBe(false);
+    expect(result.items.some((item) => item.tweetId === "2118834324308983984")).toBe(false);
+    expect(result.items.some((item) => item.tweetId === "1900000000000000101")).toBe(false);
   });
 
   it("prefers a valid time datetime over the snowflake timestamp", () => {
