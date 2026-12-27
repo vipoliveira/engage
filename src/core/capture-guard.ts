@@ -19,6 +19,7 @@ export function isUsableCapture(capture: CaptureResult): boolean {
     capture.detectedHandle ||
       capture.items.length > 0 ||
       capture.ownerReplies.length > 0 ||
+      (capture.interactedTweetIds?.length ?? 0) > 0 ||
       capture.chatLocked ||
       (capture.profilePosts?.length ?? 0) > 0 ||
       (capture.resolvedDmConversationIds?.length ?? 0) > 0,

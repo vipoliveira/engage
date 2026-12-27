@@ -133,10 +133,11 @@ describe("retroactive scan orchestration", () => {
       "https://x.com/notifications/mentions",
       "https://x.com/notifications",
       "https://x.com/vipoliveiraxyz",
+      "https://x.com/vipoliveiraxyz/with_replies",
       "https://x.com/vipoliveiraxyz/status/1900000000000000200",
       "https://x.com/i/chat",
     ]);
-    expect(applied.length).toBeGreaterThanOrEqual(4);
+    expect(applied.length).toBeGreaterThanOrEqual(5);
     expect(delays.every((delay) => delay >= 650)).toBe(true);
 
     const merged = applied.reduce(
@@ -483,6 +484,61 @@ describe("stage 3 X Chat scan", () => {
     expect(visited).toContain("https://x.com/i/chat");
     expect(visited).toContain("https://x.com/messages");
     expect(visited.indexOf("https://x.com/i/chat")).toBeLessThan(visited.indexOf("https://x.com/messages"));
+  });
+});
+
+describe("stage 2 with_replies owner reply scan", () => {
+  it("opens /with_replies after the profile timeline so owner replies can clear pending items", async () => {
+    const { driver, visited, applied } = createDriver({
+      captures: {
+        "https://x.com/notifications": captureResult({
+          pageUrl: "https://x.com/notifications",
+          items: [
+            replyItem({
+              tweetId: "1900000000000000401",
+              conversationId: null,
+              inReplyToTweetId: null,
+              url: "https://x.com/marina_leitora/status/1900000000000000401",
+              createdAt: "2026-12-26T18:00:00.000Z",
+            }),
+          ],
+        }),
+        "https://x.com/vipoliveiraxyz": captureResult({
+          pageUrl: "https://x.com/vipoliveiraxyz",
+          items: [],
+          profilePosts: [],
+        }),
+        "https://x.com/vipoliveiraxyz/with_replies": captureResult({
+          pageUrl: "https://x.com/vipoliveiraxyz/with_replies",
+          items: [],
+          ownerReplies: [
+            {
+              tweetId: "1900000000000000403",
+              inReplyToTweetId: "1900000000000000401",
+              inReplyToHandle: "marina_leitora",
+              conversationId: null,
+              createdAt: "2026-12-26T19:00:00.000Z",
+            },
+          ],
+        }),
+        "https://x.com/messages": captureResult({
+          pageUrl: "https://x.com/messages",
+          items: [],
+        }),
+      },
+    });
+
+    await runRetroactiveScan(driver, new AbortController().signal);
+    expect(visited).toContain("https://x.com/vipoliveiraxyz/with_replies");
+    expect(visited.indexOf("https://x.com/vipoliveiraxyz")).toBeLessThan(
+      visited.indexOf("https://x.com/vipoliveiraxyz/with_replies"),
+    );
+
+    const merged = applied.reduce(
+      (state, capture) => mergeCapture(state, capture, capture.capturedAt),
+      emptyAccountState("vipoliveiraxyz"),
+    );
+    expect(merged.items["reply:1900000000000000401"]?.status).toBe("replied");
   });
 });
 

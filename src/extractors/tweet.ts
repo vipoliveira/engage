@@ -126,6 +126,20 @@ function outerQuery(article: Element, selector: string): Element | null {
   return outerMatches(article, selector)[0] ?? article.querySelector(selector);
 }
 
+const OWNER_UNLIKE_LABEL = /\b(unlike|desfazer curtir)\b/i;
+const OWNER_UNRETWEET_LABEL = /\b(undo repost|desfazer repost|desfazer retweet)\b/i;
+
+export function tweetHasOwnerInteraction(article: Element): boolean {
+  if (outerMatches(article, '[data-testid="unlike"]').length > 0) return true;
+  if (outerMatches(article, '[data-testid="unretweet"]').length > 0) return true;
+
+  for (const control of outerMatches(article, 'button, [role="button"]')) {
+    const label = `${control.getAttribute("aria-label") ?? ""} ${control.getAttribute("data-testid") ?? ""}`;
+    if (OWNER_UNLIKE_LABEL.test(label) || OWNER_UNRETWEET_LABEL.test(label)) return true;
+  }
+  return false;
+}
+
 function parseUserNameFromBlock(userName: Element): { handle: string | null; name: string } {
   const links = queryAll(userName, "a[href]");
   let handle: string | null = null;

@@ -81,7 +81,33 @@ function ownerReplyIsStrictlyNewer(item: QueueItem, reply: OwnerReplySignal): bo
   return null;
 }
 
-export function ownerReplyResolvesItem(item: QueueItem, reply: OwnerReplySignal): boolean {
+function isolatedOwnerReplyResolvesItem(
+  item: QueueItem,
+  reply: OwnerReplySignal,
+  pendingItems: QueueItem[],
+): boolean {
+  if (item.type !== "reply" && item.type !== "quote") return false;
+  if (reply.inReplyToTweetId || reply.conversationId) return false;
+  if (!reply.inReplyToHandle || !handlesEqual(reply.inReplyToHandle, item.authorHandle)) {
+    return false;
+  }
+  if (ownerReplyIsStrictlyNewer(item, reply) !== true) return false;
+
+  const candidates = pendingItems.filter(
+    (pending) =>
+      (pending.type === "reply" || pending.type === "quote") &&
+      pending.status === "pending" &&
+      handlesEqual(pending.authorHandle, reply.inReplyToHandle) &&
+      ownerReplyIsStrictlyNewer(pending, reply) === true,
+  );
+  return candidates.length === 1 && candidates[0]?.id === item.id;
+}
+
+export function ownerReplyResolvesItem(
+  item: QueueItem,
+  reply: OwnerReplySignal,
+  pendingItems: QueueItem[] = [],
+): boolean {
   if (item.type === "dm") return false;
 
   const explicitTarget = Boolean(reply.inReplyToTweetId && reply.inReplyToTweetId === item.tweetId);
@@ -119,7 +145,7 @@ export function ownerReplyResolvesItem(item: QueueItem, reply: OwnerReplySignal)
     return true;
   }
 
-  return false;
+  return isolatedOwnerReplyResolvesItem(item, reply, pendingItems);
 }
 
 export function applyOwnerReplies(
@@ -130,10 +156,33 @@ export function applyOwnerReplies(
   if (ownerReplies.length === 0) return items;
 
   const next: Record<string, QueueItem> = { ...items };
+  const pendingItems = Object.values(next).filter((item) => item.status === "pending");
   for (const item of Object.values(next)) {
     if (item.status !== "pending") continue;
-    const matched = ownerReplies.some((reply) => ownerReplyResolvesItem(item, reply));
+    const matched = ownerReplies.some((reply) => ownerReplyResolvesItem(item, reply, pendingItems));
     if (!matched) continue;
+    next[item.id] = {
+      ...item,
+      status: "replied",
+      statusUpdatedAt: nowIso,
+    };
+  }
+  return next;
+}
+
+export function applyInteractedTweets(
+  items: Record<string, QueueItem>,
+  interactedTweetIds: string[],
+  nowIso: string,
+): Record<string, QueueItem> {
+  if (interactedTweetIds.length === 0) return items;
+
+  const interacted = new Set(interactedTweetIds);
+  const next: Record<string, QueueItem> = { ...items };
+  for (const item of Object.values(next)) {
+    if (item.status !== "pending") continue;
+    if (item.type === "dm") continue;
+    if (!interacted.has(item.tweetId)) continue;
     next[item.id] = {
       ...item,
       status: "replied",
@@ -177,6 +226,8 @@ export function mergeCapture(
   const items: Record<string, QueueItem> = {
     ...dropLegacyPureReposts(state.items).items,
   };
+  const interactedTweetIds = capture.interactedTweetIds ?? [];
+  const interacted = new Set(interactedTweetIds);
 
   for (const incoming of capture.items) {
     if ((incoming as { type?: string }).type === "repost") continue;
@@ -206,12 +257,22 @@ export function mergeCapture(
       delete items[legacyReplyId];
     }
     const existing = items[id];
+    if (normalizedIncoming.type !== "dm" && interacted.has(normalizedIncoming.tweetId)) {
+      if (!existing) continue;
+      const merged = mergeExisting(existing, normalizedIncoming, nowIso);
+      items[id] =
+        merged.status === "pending"
+          ? { ...merged, status: "replied", statusUpdatedAt: nowIso }
+          : merged;
+      continue;
+    }
     items[id] = existing
       ? mergeExisting(existing, normalizedIncoming, nowIso)
       : createPendingItem(normalizedIncoming, nowIso);
   }
 
-  const withReplies = applyOwnerReplies(items, capture.ownerReplies, nowIso);
+  const withInteractions = applyInteractedTweets(items, interactedTweetIds, nowIso);
+  const withReplies = applyOwnerReplies(withInteractions, capture.ownerReplies, nowIso);
   return {
     handle: owner,
     lastSyncAt: nowIso,
