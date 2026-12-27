@@ -16,8 +16,8 @@ export const COMPACT_SORT_LABEL: Record<QueueSort, string> = {
 };
 
 export const SORT_TITLE: Record<QueueSort, string> = {
-  oldest: "Ordenar: Mais antigos",
-  newest: "Ordenar: Mais recentes",
+  oldest: "Ordenar: mais antigos primeiro",
+  newest: "Ordenar: mais recentes primeiro",
   author: "Por autor",
 };
 
@@ -31,8 +31,13 @@ export const SAFETY_NOTE =
   "Nada é enviado em seu nome. O Engage só lê a fila e abre o post para você responder.";
 
 export const MISSING_HANDLE_PROMPT = "Qual seu @ no X?";
-export const MISSING_HANDLE_PLACEHOLDER = "@vipoliveiraxyz";
-export const MISSING_HANDLE_SAVE = "Salvar e sincronizar";
+export const MISSING_HANDLE_COPY = "O Engage usa seu @ para saber quais respostas são suas.";
+export const MISSING_HANDLE_PLACEHOLDER = "seuusuario";
+export const MISSING_HANDLE_SAVE = "Salvar";
+export const MISSING_HANDLE_ERROR = "Use só letras, números e _.";
+export const EMPTY_SYNC_TITLE = "Sincronize pelas notificações";
+export const EMPTY_SYNC_COPY =
+  "Abra suas notificações no X para trazer replies, reposts e DMs pendentes.";
 
 export function shouldPromptMissingHandle(panel: {
   loggedIn: boolean;

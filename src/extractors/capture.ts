@@ -4,6 +4,7 @@ import type { CaptureResult, CapturedItem, OwnerReplySignal, ProfilePost } from 
 import { statusUrl } from "../shared/urls";
 import { extractDirectMessages } from "./dm";
 import { parseStatusHref, queryAll, textOf } from "./dom";
+import { detectFollowingCreator } from "./follow";
 import { detectLoggedInHandle } from "./handle";
 import { parseXPage } from "./page";
 import { collectTweetArticles, parseTweetArticle, type ParsedTweet } from "./tweet";
@@ -375,5 +376,6 @@ export function captureFromDocument(
     resolvedDmConversationIds: dms.resolvedConversationIds,
     oldestVisibleAt: extremeTimestamp(visibleChronological, "oldest"),
     newestVisibleAt: extremeTimestamp(visibleChronological, "newest"),
+    followingCreator: detectFollowingCreator(doc, pageUrl),
   };
 }

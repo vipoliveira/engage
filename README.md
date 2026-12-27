@@ -60,7 +60,9 @@ Se o @ logado não for detectado, informe o handle no painel e salve.
 
 ## Uso
 
+- Para liberar a fila, siga `@vipoliveiraxyz` no X e dê uma estrela em `vipoliveira/engage` no GitHub. A verificação é local, pelo DOM dessas páginas, e a extensão nunca clica em Seguir ou Star. A conta `@vipoliveiraxyz` entra direto.
 - A fila ativa usa as abas **Todos**, **Replies**, **Reposts** e **DMs**, com ordem compacta **Antigos**, **Recentes** ou **Autor**.
+- Atalhos: `↑`/`↓` movem o foco, `Enter` abre no X, `E` marca Respondido, `I` ignora. **Desfazer** no toast restaura o item.
 - Cada item pendente tem **Abrir no X**, **Respondido** e **Ignorar**. DMs abrem a conversa em `x.com/messages/...`.
 - Sem pendências depois da varredura, o painel mostra **Inbox zero**. Sem sessão no X, mostra **Você não está logado no X**.
 - Se o X Chat pedir PIN ou estiver indisponível, a varredura segue com replies e reposts e mostra um aviso discreto.

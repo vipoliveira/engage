@@ -50,4 +50,16 @@ describe("account isolation", () => {
     await store.setHandleOverride("conta_piloto");
     expect(await store.resolveActiveHandle()).toBe("conta_piloto");
   });
+
+  it("stores followUnlocked, starUnlocked, and gateUnlockedAt on meta", async () => {
+    const store = new AccountStore(new MemoryStorageAdapter());
+    expect((await store.getMeta()).followUnlocked).toBe(false);
+    await store.markFollowUnlocked("2026-12-27T15:00:00.000Z");
+    expect((await store.getMeta()).followUnlocked).toBe(true);
+    expect((await store.getMeta()).gateUnlockedAt).toBeNull();
+    await store.markStarUnlocked("2026-12-27T15:01:00.000Z");
+    const meta = await store.getMeta();
+    expect(meta.starUnlocked).toBe(true);
+    expect(meta.gateUnlockedAt).toBe("2026-12-27T15:01:00.000Z");
+  });
 });

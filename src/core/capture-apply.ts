@@ -19,6 +19,10 @@ export async function applyCaptureToStore(
     await store.setSessionLoggedIn(false);
   }
 
+  if (capture.followingCreator === true) {
+    await store.markFollowUnlocked(capture.capturedAt);
+  }
+
   if (!isUsableCapture(capture) && !capture.chatLocked) {
     const handle = await store.resolveActiveHandle();
     return { applied: false, missingHandle: !handle };

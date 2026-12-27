@@ -1,5 +1,5 @@
-/* Engage — tokens v1 · Direção C "Grade Suíça" (aprovada pelo Vinicius, PUBLICA pelo Gosto)
-   Side Panel do Chrome, 360–420px (referência 390px). v1 sem o botão Rascunho (fica para a v2). */
+/* Engage v2 — Side Panel · paper + ink tokens
+   Fontes empacotadas em ./fonts/, sem CDN. Painel responsivo à largura real do Side Panel. */
 
 @font-face {
   font-family: 'Switzer';
@@ -31,96 +31,59 @@
 }
 
 :root {
-  /* Cores */
-  --engaje-bg: #FFFFFF;            /* fundo do painel */
-  --engaje-hover: #F6F7F9;         /* linha da fila em hover */
-  --engaje-ink: #141414;           /* texto principal, linha forte do header, botão primário */
-  --engaje-on-ink: #FFFFFF;        /* texto sobre o botão primário */
-  --engaje-muted: #4B5563;         /* handles, contexto, sync, tipo, ações terciárias */
-  --engaje-line: #E5E7EB;          /* divisórias 1px entre itens */
-  --engaje-line-strong: #141414;   /* divisória sob o header */
-  --engaje-accent: #1D4ED8;        /* cobalto: aba ativa, ponto de pendências, tempo >= 1d, aviso não logado, foco */
-  --engaje-control-border: #767C86;/* borda de botões secundários, atualizar, ordenação */
+  --eg-canvas: #FAFAF9;
+  --eg-surface: #FFFFFF;
+  --eg-track: #F2F2F0;
+  --eg-row-hover: #F4F4F2;
+  --eg-ink: #141413;
+  --eg-ink-hover: #2A2A28;
+  --eg-secondary: #6B6B68;
+  --eg-meta: #6E6E6A;
+  --eg-meta-quiet: #8A8A86;
+  --eg-on-ink: #FFFFFF;
+  --eg-on-ink-soft: #FAFAF9;
+  --eg-accent: #1D4ED8;
 
-  /* Badge da extensão (chrome.action) */
-  --engaje-badge-bg: #1D4ED8;
-  --engaje-badge-text: #FFFFFF;
+  --eg-line: rgba(20, 20, 19, 0.08);
+  --eg-line-strong: rgba(20, 20, 19, 0.12);
+  --eg-line-input: rgba(20, 20, 19, 0.14);
+  --eg-toast-action: rgba(255, 255, 255, 0.10);
+  --eg-toast-action-hover: rgba(255, 255, 255, 0.18);
 
-  /* Tipografia */
-  --engaje-font-sans: 'Switzer', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --engaje-font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  --engaje-weight-regular: 400;
-  --engaje-weight-medium: 500;
-  --engaje-numeric: tabular-nums;
+  --eg-shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(20, 20, 19, 0.06);
+  --eg-shadow-primary: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 2px rgba(20, 20, 19, 0.14);
+  --eg-shadow-secondary: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --eg-shadow-tile: 0 1px 3px rgba(0, 0, 0, 0.04);
+  --eg-shadow-toast: 0 8px 24px rgba(20, 20, 19, 0.18), 0 1px 2px rgba(20, 20, 19, 0.12);
+  --eg-focus-ring: 0 0 0 3px rgba(20, 20, 19, 0.08);
 
-  --engaje-text-wordmark: 16px;
-  --engaje-text-counter: 20px;     /* número de pendências, mono */
-  --engaje-text-state-title: 22px; /* "Inbox zero" / "Você não está logado no X" */
-  --engaje-text-body: 13.5px;      /* texto do reply */
-  --engaje-text-ui: 13px;          /* nome */
-  --engaje-text-tab: 12.5px;       /* abas */
-  --engaje-text-handle: 12.5px;
-  --engaje-text-context: 12px;
-  --engaje-text-button: 12px;
-  --engaje-text-meta: 11.5px;      /* sync, tempo, etapa de varredura (mono) */
-  --engaje-text-tab-count: 11px;   /* contagens das abas (mono) */
-  --engaje-text-type: 11px;        /* "Reply" / "Repost" / "DM" (mono) */
-  --engaje-leading-body: 1.45;
-  --engaje-leading-state: 1.5;
+  --eg-font-sans: 'Switzer', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --eg-font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --eg-track-title: -0.025em;
+  --eg-track-wordmark: -0.02em;
 
-  /* Espaçamento */
-  --engaje-space-1: 4px;
-  --engaje-space-2: 6px;
-  --engaje-space-3: 8px;
-  --engaje-space-4: 10px;
-  --engaje-space-5: 12px;
-  --engaje-space-6: 16px;          /* margem lateral do painel */
-  --engaje-space-7: 22px;
+  --eg-gutter: 16px;
+  --eg-header-h: 48px;
+  --eg-footer-h: 28px;
+  --eg-progress-h: 1.5px;
 
-  /* Painel */
-  --engaje-panel-min-width: 360px;
-  --engaje-panel-width: 390px;
-  --engaje-panel-max-width: 420px;
-  --engaje-panel-padding-x: 16px;
+  --eg-radius-xs: 6px;
+  --eg-radius-sm: 7px;
+  --eg-radius-md: 8px;
+  --eg-radius-pill: 6.5px;
+  --eg-radius-seg: 9px;
+  --eg-radius-lg: 10px;
 
-  /* Item da fila */
-  --engaje-item-padding: 10px 16px 9px;
-  --engaje-item-actions-gap: 6px;
-  --engaje-item-actions-margin-top: 9px;
-
-  /* Controles */
-  --engaje-control-height: 26px;
-  --engaje-control-height-lg: 30px; /* botões dos estados vazios */
-  --engaje-icon-button: 26px;
-  --engaje-state-mark: 40px;
-
-  /* Bordas e raios */
-  --engaje-border-width: 1px;
-  --engaje-tab-indicator: 2px;
-  --engaje-radius: 0px;            /* Grade Suíça: cantos retos */
-
-  /* Foco visível (teclado) */
-  --engaje-focus-color: #1D4ED8;
-  --engaje-focus-width: 2px;
-  --engaje-focus-offset: 2px;
-}
-
-/* Utilitários */
-.engaje-mono,
-.engaje-tabular {
-  font-family: var(--engaje-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: 'tnum' 1;
-}
-
-.engaje-focusable:focus-visible,
-button:focus-visible,
-a:focus-visible,
-[tabindex]:focus-visible {
-  outline: var(--engaje-focus-width) solid var(--engaje-focus-color);
-  outline-offset: var(--engaje-focus-offset);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; }
+  --eg-ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --eg-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --eg-dur-press: 120ms;
+  --eg-dur-hover: 150ms;
+  --eg-dur-tab: 220ms;
+  --eg-dur-crossfade: 120ms;
+  --eg-dur-exit: 160ms;
+  --eg-dur-collapse: 200ms;
+  --eg-dur-toast: 180ms;
+  --eg-dur-roll: 160ms;
+  --eg-dur-row: 100ms;
+  --eg-stagger: 25ms;
 }

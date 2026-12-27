@@ -1,3 +1,8 @@
+import {
+  applyFollowUnlock,
+  applyOwnerBypass,
+  applyStarUnlock,
+} from "./gate";
 import { normalizeHandle } from "./handles";
 import {
   META_STORAGE_KEY,
@@ -145,6 +150,42 @@ export class AccountStore {
       handleOverride: normalized,
       activeHandle: normalized ?? meta.lastDetectedHandle ?? meta.activeHandle,
     };
+    await this.saveMeta(next);
+    return next;
+  }
+
+  async markFollowUnlocked(nowIso = new Date().toISOString()): Promise<AppMeta> {
+    const meta = await this.getMeta();
+    const next = applyFollowUnlock(meta, nowIso);
+    if (
+      next.followUnlocked === meta.followUnlocked &&
+      next.starUnlocked === meta.starUnlocked &&
+      next.gateUnlockedAt === meta.gateUnlockedAt
+    ) {
+      return meta;
+    }
+    await this.saveMeta(next);
+    return next;
+  }
+
+  async markStarUnlocked(nowIso = new Date().toISOString()): Promise<AppMeta> {
+    const meta = await this.getMeta();
+    const next = applyStarUnlock(meta, nowIso);
+    if (
+      next.followUnlocked === meta.followUnlocked &&
+      next.starUnlocked === meta.starUnlocked &&
+      next.gateUnlockedAt === meta.gateUnlockedAt
+    ) {
+      return meta;
+    }
+    await this.saveMeta(next);
+    return next;
+  }
+
+  async persistOwnerBypass(activeHandle: string | null, nowIso = new Date().toISOString()): Promise<AppMeta> {
+    const meta = await this.getMeta();
+    const next = applyOwnerBypass(meta, activeHandle, nowIso);
+    if (next === meta) return meta;
     await this.saveMeta(next);
     return next;
   }

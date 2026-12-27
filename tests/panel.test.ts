@@ -110,7 +110,7 @@ describe("four-tab queue filtering", () => {
 describe("missing handle prompt", () => {
   it("asks for the X handle when PanelState has no active handle", () => {
     expect(MISSING_HANDLE_PROMPT).toBe("Qual seu @ no X?");
-    expect(MISSING_HANDLE_PLACEHOLDER).toBe("@vipoliveiraxyz");
+    expect(MISSING_HANDLE_PLACEHOLDER).toBe("seuusuario");
     expect(
       shouldPromptMissingHandle({
         loggedIn: true,
