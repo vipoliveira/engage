@@ -1,21 +1,27 @@
 import { isLoggedOutXPage, isUsableCapture } from "../core/capture-guard";
 import { pendingCount, listItems } from "../core/queue";
+import {
+  abortableSleep,
+  runRetroactiveScan,
+  throwIfAborted,
+  type ScanDriver,
+  type ScanProgress,
+} from "../core/scan";
 import { AccountStore, ChromeLocalStorageAdapter } from "../core/storage";
 import {
   captureFromTabWithInjection,
-  capturesIncludeNotifications,
   isNotificationsUrl,
   NOTIFICATIONS_SYNC_NOTICE,
-  orderTabsForSync,
-  type SyncProgressStage,
 } from "../core/sync";
 import { mergeCapture, setItemStatus } from "../core/triage";
 import { normalizeHandle } from "../core/handles";
 import type { CaptureResult } from "../core/types";
-import type { ExtensionMessage, PanelState, SyncResponse } from "../shared/messages";
+import type { ExtensionMessage, PanelState, ScrollPageResponse, SyncResponse } from "../shared/messages";
 import { isXUrl, notificationsUrl } from "../shared/urls";
 
 const store = new AccountStore(new ChromeLocalStorageAdapter());
+
+let activeScan: AbortController | null = null;
 
 async function findXTabs(): Promise<chrome.tabs.Tab[]> {
   const tabs = await chrome.tabs.query({
@@ -67,7 +73,7 @@ async function applyCapture(capture: CaptureResult): Promise<boolean> {
     await store.setSessionLoggedIn(false);
   }
 
-  if (!isUsableCapture(capture)) {
+  if (!isUsableCapture(capture) && !capture.chatLocked) {
     await updateBadge();
     return false;
   }
@@ -76,7 +82,7 @@ async function applyCapture(capture: CaptureResult): Promise<boolean> {
     await store.setSessionLoggedIn(true);
   }
 
-  if (isNotificationsUrl(capture.pageUrl)) {
+  if (isNotificationsUrl(capture.pageUrl) && isUsableCapture(capture)) {
     await store.setLastNotificationsSyncAt(capture.capturedAt);
   }
 
@@ -93,38 +99,118 @@ async function applyCapture(capture: CaptureResult): Promise<boolean> {
   return true;
 }
 
-async function reportSyncProgress(stage: SyncProgressStage): Promise<void> {
+async function reportScanProgress(progress: ScanProgress): Promise<void> {
   try {
-    await chrome.runtime.sendMessage({ type: "SYNC_PROGRESS", stage } satisfies ExtensionMessage);
+    await chrome.runtime.sendMessage({ type: "SCAN_PROGRESS", progress } satisfies ExtensionMessage);
   } catch {
-    // The side panel may be closed while a sync is running.
+    // The side panel may be closed while a scan is running.
   }
 }
 
-async function captureFromTab(tab: chrome.tabs.Tab): Promise<CaptureResult | null> {
-  if (!tab.id) return null;
-  const tabId = tab.id;
+async function waitForTabReady(tabId: number, signal: AbortSignal): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < 20_000) {
+    throwIfAborted(signal);
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status === "complete" && isXUrl(tab.url)) return;
+    await abortableSleep(180, signal);
+  }
+}
+
+async function injectContentScript(tabId: number): Promise<void> {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: ["content.js"],
+  });
+}
+
+async function captureFromTab(tabId: number): Promise<CaptureResult | null> {
   return captureFromTabWithInjection(
     async () =>
       (await chrome.tabs.sendMessage(tabId, {
         type: "START_CAPTURE",
       } satisfies ExtensionMessage)) as CaptureResult | undefined,
     async () => {
-      await reportSyncProgress("injecting");
-      await chrome.scripting.executeScript({
-        target: { tabId },
-        files: ["content.js"],
-      });
+      await injectContentScript(tabId);
     },
   );
 }
 
+async function scrollTab(tabId: number): Promise<ScrollPageResponse> {
+  const send = async (): Promise<ScrollPageResponse | undefined> => {
+    try {
+      return (await chrome.tabs.sendMessage(tabId, {
+        type: "SCROLL_PAGE",
+      } satisfies ExtensionMessage)) as ScrollPageResponse | undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const first = await send();
+  if (first) return first;
+  try {
+    await injectContentScript(tabId);
+  } catch {
+    return { atBottom: true };
+  }
+  return (await send()) ?? { atBottom: true };
+}
+
+function createChromeScanDriver(): ScanDriver {
+  return {
+    now: () => Date.now(),
+    random: () => Math.random(),
+    sleep: abortableSleep,
+    async ensureTab(signal) {
+      throwIfAborted(signal);
+      const existing = (await findXTabs())[0];
+      if (existing?.id) return { tabId: existing.id };
+      const created = await chrome.tabs.create({ url: notificationsUrl(), active: false });
+      if (!created.id) {
+        throw new Error("Não foi possível abrir o X para a varredura.");
+      }
+      await waitForTabReady(created.id, signal);
+      return { tabId: created.id };
+    },
+    async navigate(tabId, url, signal) {
+      throwIfAborted(signal);
+      await chrome.tabs.update(tabId, { url });
+      await waitForTabReady(tabId, signal);
+    },
+    async capture(tabId, signal) {
+      throwIfAborted(signal);
+      return captureFromTab(tabId);
+    },
+    async scroll(tabId, signal) {
+      throwIfAborted(signal);
+      return scrollTab(tabId);
+    },
+    async applyCapture(capture) {
+      await applyCapture(capture);
+    },
+    reportProgress: reportScanProgress,
+    getOwnerHandle: () => store.resolveActiveHandle(),
+  };
+}
+
 async function syncOpenTabs(): Promise<SyncResponse> {
-  await reportSyncProgress("locating");
-  const tabs = await findXTabs();
-  if (tabs.length === 0) {
+  if (activeScan) {
     return {
       ok: false,
+      cancelled: false,
+      needsNotificationsTab: false,
+      error: "Já existe uma varredura em andamento.",
+      state: await buildPanelState(),
+    };
+  }
+
+  const tabs = await findXTabs();
+  const meta = await store.getMeta();
+  if (tabs.length === 0 && !meta.lastDetectedHandle && !meta.handleOverride) {
+    return {
+      ok: false,
+      cancelled: false,
       needsNotificationsTab: true,
       error: "Abra o X para sincronizar.",
       notice: NOTIFICATIONS_SYNC_NOTICE,
@@ -132,45 +218,29 @@ async function syncOpenTabs(): Promise<SyncResponse> {
     };
   }
 
-  const ordered = orderTabsForSync(tabs);
-  const captures: CaptureResult[] = [];
-  let captured = false;
-  let sawTab = false;
-  for (const tab of ordered) {
-    await reportSyncProgress("reading");
-    const result = await captureFromTab(tab);
-    if (!result) continue;
-    sawTab = true;
-    captures.push(result);
-    await reportSyncProgress("updating");
-    if (await applyCapture(result)) {
-      captured = true;
+  const controller = new AbortController();
+  activeScan = controller;
+  try {
+    const outcome = await runRetroactiveScan(createChromeScanDriver(), controller.signal);
+    if (outcome.readNotifications) {
+      await store.setLastNotificationsSyncAt(new Date().toISOString());
     }
-  }
-
-  const readNotifications = capturesIncludeNotifications(
-    captures.filter((capture) => isUsableCapture(capture)).map((capture) => capture.pageUrl),
-  );
-  const state = await buildPanelState();
-
-  if (!captured) {
+    const state = await buildPanelState();
     return {
-      ok: false,
-      needsNotificationsTab: !readNotifications,
-      error: sawTab
-        ? "Entre no X nesta aba e sincronize de novo."
-        : "Não foi possível ler a aba do X. Tente sincronizar de novo.",
-      ...(readNotifications ? {} : { notice: NOTIFICATIONS_SYNC_NOTICE }),
+      ok: outcome.ok || outcome.cancelled,
+      cancelled: outcome.cancelled,
+      needsNotificationsTab: !outcome.readNotifications && !outcome.cancelled,
+      ...(outcome.error ? { error: outcome.error } : {}),
+      ...(outcome.notice
+        ? { notice: outcome.notice }
+        : outcome.readNotifications
+          ? {}
+          : { notice: NOTIFICATIONS_SYNC_NOTICE }),
       state,
     };
+  } finally {
+    if (activeScan === controller) activeScan = null;
   }
-
-  return {
-    ok: true,
-    needsNotificationsTab: !readNotifications,
-    ...(readNotifications ? {} : { notice: NOTIFICATIONS_SYNC_NOTICE }),
-    state,
-  };
 }
 
 async function openNotifications(): Promise<void> {
@@ -209,7 +279,10 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendRe
         return buildPanelState();
       case "SYNC":
         return syncOpenTabs();
-      case "SYNC_PROGRESS":
+      case "CANCEL_SCAN":
+        activeScan?.abort();
+        return { ok: true };
+      case "SCAN_PROGRESS":
         return { ok: true };
       case "OPEN_NOTIFICATIONS":
         await openNotifications();

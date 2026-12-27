@@ -57,12 +57,14 @@
   --engaje-text-counter: 20px;     /* número de pendências, mono */
   --engaje-text-state-title: 22px; /* "Inbox zero" / "Você não está logado no X" */
   --engaje-text-body: 13.5px;      /* texto do reply */
-  --engaje-text-ui: 13px;          /* nome, abas */
+  --engaje-text-ui: 13px;          /* nome */
+  --engaje-text-tab: 12.5px;       /* abas */
   --engaje-text-handle: 12.5px;
   --engaje-text-context: 12px;
   --engaje-text-button: 12px;
-  --engaje-text-meta: 11.5px;      /* sync, tempo, contagens das abas (mono) */
-  --engaje-text-type: 11px;        /* "Reply" / "Repost" (mono) */
+  --engaje-text-meta: 11.5px;      /* sync, tempo, etapa de varredura (mono) */
+  --engaje-text-tab-count: 11px;   /* contagens das abas (mono) */
+  --engaje-text-type: 11px;        /* "Reply" / "Repost" / "DM" (mono) */
   --engaje-leading-body: 1.45;
   --engaje-leading-state: 1.5;
 

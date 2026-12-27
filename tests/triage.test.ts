@@ -24,6 +24,7 @@ describe("unreplied detection", () => {
             inReplyToTweetId: null,
             url: "https://x.com/vipoliveiraxyz/status/2",
             createdAt: "2026-12-20T10:00:00.000Z",
+            unreadCount: null,
           },
           replyItem(),
         ],

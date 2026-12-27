@@ -18,6 +18,7 @@ function item(overrides: Partial<QueueItem>): QueueItem {
     firstSeenAt: "2026-12-20T10:00:00.000Z",
     lastSeenAt: "2026-12-20T10:00:00.000Z",
     statusUpdatedAt: null,
+    unreadCount: null,
     ...overrides,
   };
 }

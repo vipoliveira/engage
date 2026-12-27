@@ -14,6 +14,18 @@ export function notificationsUrl(): string {
   return "https://x.com/notifications";
 }
 
+export function profileUrl(handle: string): string {
+  return `https://x.com/${handle}`;
+}
+
+export function messagesUrl(): string {
+  return "https://x.com/messages";
+}
+
+export function conversationUrl(conversationId: string): string {
+  return `https://x.com/messages/${conversationId}`;
+}
+
 export function statusUrl(handle: string, tweetId: string): string {
   return `https://x.com/${handle}/status/${tweetId}`;
 }

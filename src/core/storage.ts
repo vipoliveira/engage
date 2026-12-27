@@ -4,8 +4,10 @@ import {
   accountStorageKey,
   emptyAccountState,
   emptyMeta,
+  normalizeQueueItem,
   type AccountState,
   type AppMeta,
+  type QueueItem,
 } from "./types";
 
 export interface StorageAdapter {
@@ -70,10 +72,14 @@ export class AccountStore {
     }
     const stored = await this.storage.get<AccountState>(accountStorageKey(normalized));
     if (!stored) return emptyAccountState(normalized);
+    const items: Record<string, QueueItem> = {};
+    for (const [id, item] of Object.entries(stored.items ?? {})) {
+      items[id] = normalizeQueueItem(item);
+    }
     return {
       handle: normalized,
       lastSyncAt: stored.lastSyncAt ?? null,
-      items: stored.items ?? {},
+      items,
     };
   }
 

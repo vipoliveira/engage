@@ -1,7 +1,9 @@
-export type ItemType = "reply" | "repost";
+export type ItemType = "reply" | "repost" | "dm";
 export type ItemStatus = "pending" | "replied" | "ignored";
 export type TypeFilter = "all" | ItemType;
 export type QueueSort = "oldest" | "newest" | "author";
+
+export const DM_MEDIA_FALLBACK = "Enviou mídia/anexo.";
 
 export interface QueueItem {
   id: string;
@@ -18,6 +20,7 @@ export interface QueueItem {
   firstSeenAt: string;
   lastSeenAt: string;
   statusUpdatedAt: string | null;
+  unreadCount: number | null;
 }
 
 export interface CapturedItem {
@@ -30,6 +33,7 @@ export interface CapturedItem {
   inReplyToTweetId: string | null;
   url: string;
   createdAt: string;
+  unreadCount: number | null;
 }
 
 export interface OwnerReplySignal {
@@ -40,12 +44,23 @@ export interface OwnerReplySignal {
   createdAt: string | null;
 }
 
+export interface ProfilePost {
+  tweetId: string;
+  url: string;
+  createdAt: string;
+}
+
 export interface CaptureResult {
   detectedHandle: string | null;
   pageUrl: string;
   items: CapturedItem[];
   ownerReplies: OwnerReplySignal[];
   capturedAt: string;
+  chatLocked: boolean;
+  chatLockReason: string | null;
+  profilePosts: ProfilePost[];
+  resolvedDmConversationIds: string[];
+  oldestVisibleAt: string | null;
 }
 
 export interface AccountState {
@@ -96,5 +111,29 @@ export function emptyMeta(): AppMeta {
     lastDetectedHandle: null,
     sessionLoggedIn: null,
     lastNotificationsSyncAt: null,
+  };
+}
+
+export function emptyCaptureResult(
+  partial: Partial<CaptureResult> & Pick<CaptureResult, "pageUrl">,
+): CaptureResult {
+  return {
+    detectedHandle: null,
+    items: [],
+    ownerReplies: [],
+    capturedAt: new Date().toISOString(),
+    chatLocked: false,
+    chatLockReason: null,
+    profilePosts: [],
+    resolvedDmConversationIds: [],
+    oldestVisibleAt: null,
+    ...partial,
+  };
+}
+
+export function normalizeQueueItem(item: QueueItem): QueueItem {
+  return {
+    ...item,
+    unreadCount: item.unreadCount ?? null,
   };
 }

@@ -81,4 +81,17 @@ describe("DOM extraction", () => {
     expect(state.items["reply:1900000000000000201"]?.status).toBe("replied");
     expect(state.items["reply:1900000000000000203"]?.status).toBe("pending");
   });
+
+  it("collects recent owner posts from the profile timeline", () => {
+    const doc = loadFixture("profile-posts.html");
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/vipoliveiraxyz",
+      "2026-12-27T12:00:00.000Z",
+    );
+    expect(result.profilePosts.map((post) => post.tweetId)).toEqual([
+      "1900000000000000200",
+      "1900000000000000300",
+    ]);
+  });
 });

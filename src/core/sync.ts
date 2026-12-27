@@ -1,7 +1,7 @@
 import { parseXPage } from "../extractors/page";
 
 export const NOTIFICATIONS_SYNC_NOTICE =
-  "Replies e reposts são sincronizados a partir de x.com/notifications.";
+  "Replies, reposts e DMs são sincronizados a partir de x.com/notifications, do perfil e das mensagens.";
 
 export const OPEN_NOTIFICATIONS_CTA = "Abrir notificações no X";
 

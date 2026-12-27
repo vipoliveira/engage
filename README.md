@@ -1,6 +1,6 @@
 # Engage
 
-Extensão Chrome (Manifest V3) para listar e fazer a triagem de replies/comentários e reposts ainda não respondidos no X, com captura 100% local e sem custo de API.
+Extensão Chrome (Manifest V3) para listar e fazer a triagem de replies/comentários, reposts e DMs ainda não respondidos no X, com captura 100% local e sem custo de API.
 
 A conta piloto é `@vipoliveiraxyz`. Todo o estado fica isolado por handle normalizado, para evoluir depois para um produto multi-conta. Esta versão não inclui billing, autenticação nem backend.
 
@@ -44,23 +44,23 @@ O build gera a extensão unpacked em `dist/`, com `manifest.json` e os arquivos 
 3. Clique em **Carregar sem compactação**.
 4. Selecione a pasta `dist/` deste repositório.
 5. Abra `https://x.com/notifications` logado na conta e clique no ícone da extensão para abrir o painel lateral.
-6. Use **Sincronizar** para capturar replies e reposts visíveis. A extensão prioriza uma aba de notificações já aberta e injeta o content script se a aba do X existia antes do carregamento.
+6. Use **Atualizar** para iniciar a varredura retroativa local: notificações, posts/respostas recentes e mensagens diretas. **Cancelar** interrompe a varredura e mantém o que já foi capturado.
 
 Se o @ logado não for detectado, informe o handle no painel e salve.
 
 ## Uso
 
-- A fila ativa usa as abas **Todos**, **Replies** e **Reposts**, com ordem **Mais antigos**, **Mais recentes** ou **Por autor**.
-- Cada item pendente tem **Abrir no X**, **Respondido** e **Ignorar**. Respondidos e Ignorados continuam acessíveis para devolver um item a **Pendente**.
-- Sem pendências depois de ler `x.com/notifications`, o painel mostra **Inbox zero**. Sem sessão no X, mostra **Você não está logado no X**.
-- Se a sincronização só leu `x.com/home` ou outra página que não é de notificações, o painel pede para abrir as notificações em vez de mostrar Inbox zero.
+- A fila ativa usa as abas **Todos**, **Replies**, **Reposts** e **DMs**, com ordem compacta **Antigos**, **Recentes** ou **Autor**.
+- Cada item pendente tem **Abrir no X**, **Respondido** e **Ignorar**. DMs abrem a conversa em `x.com/messages/...`.
+- Sem pendências depois da varredura, o painel mostra **Inbox zero**. Sem sessão no X, mostra **Você não está logado no X**.
+- Se o X Chat pedir PIN ou estiver indisponível, a varredura segue com replies e reposts e mostra um aviso discreto.
 - O badge da barra mostra a quantidade de itens pendentes e some quando a fila está vazia.
 
 ## Estrutura
 
-- `src/core/` — IDs determinísticos, triagem, fila e persistência isolada por conta
-- `src/extractors/` — parsers puros do DOM do X
+- `src/core/` — IDs determinísticos, triagem, fila, varredura retroativa e persistência isolada por conta
+- `src/extractors/` — parsers puros do DOM do X, inclusive DMs
 - `src/content/` — content script nas páginas do X
-- `src/background/` — service worker, sync e badge
+- `src/background/` — service worker, varredura e badge
 - `src/sidepanel/` — painel lateral em pt-BR
 - `tests/` — Vitest e fixtures HTML realistas
