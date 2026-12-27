@@ -30,6 +30,29 @@ export const LOGGED_OUT_COPY =
 export const SAFETY_NOTE =
   "Nada é enviado em seu nome. O Engage só lê a fila e abre o post para você responder.";
 
+export const MISSING_HANDLE_PROMPT = "Qual seu @ no X?";
+export const MISSING_HANDLE_PLACEHOLDER = "@vipoliveiraxyz";
+export const MISSING_HANDLE_SAVE = "Salvar e sincronizar";
+
+export function shouldPromptMissingHandle(panel: {
+  loggedIn: boolean;
+  activeHandle: string | null;
+  missingHandle?: boolean;
+}): boolean {
+  if (!panel.loggedIn) return false;
+  return Boolean(panel.missingHandle) || panel.activeHandle === null;
+}
+
+export async function saveHandleOverrideAndSync(input: {
+  handle: string;
+  save: (handle: string) => Promise<{ ok: boolean }>;
+  sync: () => Promise<void>;
+}): Promise<{ ok: boolean }> {
+  const result = await input.save(input.handle);
+  if (result.ok) await input.sync();
+  return result;
+}
+
 export function typeCounts(items: QueueItem[], status: QueueItem["status"]): Record<TypeFilter, number> {
   const scoped = items.filter((item) => item.status === status);
   return {

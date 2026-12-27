@@ -118,8 +118,8 @@ describe("retroactive scan orchestration", () => {
             }),
           ],
         }),
-        "https://x.com/messages": captureResult({
-          pageUrl: "https://x.com/messages",
+        "https://x.com/i/chat": captureResult({
+          pageUrl: "https://x.com/i/chat",
           items: [dmItem()],
         }),
       },
@@ -134,7 +134,7 @@ describe("retroactive scan orchestration", () => {
       "https://x.com/notifications",
       "https://x.com/vipoliveiraxyz",
       "https://x.com/vipoliveiraxyz/status/1900000000000000200",
-      "https://x.com/messages",
+      "https://x.com/i/chat",
     ]);
     expect(applied.length).toBeGreaterThanOrEqual(4);
     expect(delays.every((delay) => delay >= 650)).toBe(true);
@@ -218,6 +218,7 @@ describe("retroactive scan orchestration", () => {
     expect(visited).toContain("https://x.com/notifications/mentions");
     expect(visited).toContain("https://x.com/notifications");
     expect(visited).not.toContain("https://x.com/messages");
+    expect(visited).not.toContain("https://x.com/i/chat");
     expect(applied.some((capture) => capture.items.some((item) => item.tweetId === "1900000000000000001"))).toBe(
       true,
     );
@@ -235,8 +236,8 @@ describe("retroactive scan orchestration", () => {
           items: [],
           profilePosts: [],
         }),
-        "https://x.com/messages": captureResult({
-          pageUrl: "https://x.com/messages",
+        "https://x.com/i/chat": captureResult({
+          pageUrl: "https://x.com/i/chat",
           items: [],
           chatLocked: true,
           chatLockReason: "pin",
@@ -364,6 +365,10 @@ describe("scan scroll progress and lazy-load tolerance", () => {
       items: [],
       profilePosts: [],
     }),
+    "https://x.com/i/chat": captureResult({
+      pageUrl: "https://x.com/i/chat",
+      items: [dmItem()],
+    }),
     "https://x.com/messages": captureResult({
       pageUrl: "https://x.com/messages",
       items: [dmItem()],
@@ -444,8 +449,40 @@ describe("scan scroll progress and lazy-load tolerance", () => {
     await runRetroactiveScan(driver, new AbortController().signal);
     expect(scrollsByUrl["https://x.com/notifications/mentions"]).toBe(2);
     expect(scrollsByUrl["https://x.com/notifications"]).toBe(2);
-    expect(scrollsByUrl["https://x.com/messages"]).toBe(2);
+    expect(scrollsByUrl["https://x.com/i/chat"]).toBe(2);
     expect(scrollsByUrl["https://x.com/notifications"]).toBeLessThan(SCAN_MAX_SCROLLS.notifications);
+  });
+});
+
+describe("stage 3 X Chat scan", () => {
+  it("opens /i/chat first and falls back to /messages when chat has no readable DMs", async () => {
+    const { driver, visited } = createDriver({
+      captures: {
+        "https://x.com/notifications": captureResult({
+          pageUrl: "https://x.com/notifications",
+          items: [replyItem()],
+        }),
+        "https://x.com/vipoliveiraxyz": captureResult({
+          pageUrl: "https://x.com/vipoliveiraxyz",
+          items: [],
+          profilePosts: [],
+        }),
+        "https://x.com/i/chat": captureResult({
+          pageUrl: "https://x.com/home",
+          items: [],
+        }),
+        "https://x.com/messages": captureResult({
+          pageUrl: "https://x.com/messages",
+          items: [dmItem()],
+        }),
+      },
+    });
+
+    const outcome = await runRetroactiveScan(driver, new AbortController().signal);
+    expect(outcome.ok).toBe(true);
+    expect(visited).toContain("https://x.com/i/chat");
+    expect(visited).toContain("https://x.com/messages");
+    expect(visited.indexOf("https://x.com/i/chat")).toBeLessThan(visited.indexOf("https://x.com/messages"));
   });
 });
 

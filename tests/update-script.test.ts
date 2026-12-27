@@ -54,6 +54,8 @@ describe("scripts/update.sh", () => {
     expect(source).toContain("set -euo pipefail");
     expect(source).toContain("git pull --ff-only origin main");
     expect(source).toContain("npm run build");
+    expect(source).toContain("npm ci");
+    expect(source).toContain("package-lock.json");
     expect(source).toContain("↻");
     expect(source).toContain("Engage");
 

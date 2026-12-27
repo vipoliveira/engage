@@ -22,6 +22,7 @@ export interface PanelState {
   xTabOpen: boolean;
   loggedIn: boolean;
   lastNotificationsSyncAt: string | null;
+  missingHandle: boolean;
 }
 
 export interface SyncResponse {

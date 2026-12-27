@@ -1,8 +1,9 @@
-import { handlesEqual, normalizeHandle } from "../core/handles";
+import { handlesEqual, isReservedPathSegment, normalizeHandle } from "../core/handles";
+import { resolveCreatedAt } from "../core/snowflake";
 import type { CaptureResult, CapturedItem, OwnerReplySignal, ProfilePost } from "../core/types";
 import { statusUrl } from "../shared/urls";
 import { extractDirectMessages } from "./dm";
-import { queryAll, textOf } from "./dom";
+import { parseStatusHref, queryAll, textOf } from "./dom";
 import { detectLoggedInHandle } from "./handle";
 import { parseXPage } from "./page";
 import { collectTweetArticles, parseTweetArticle, type ParsedTweet } from "./tweet";
@@ -99,8 +100,49 @@ function collectOwnerReplies(
     }));
 }
 
+function isTweetLikeArticle(node: Element): boolean {
+  if (!node.matches("article")) return false;
+  if (node.getAttribute("data-testid") === "tweet") return true;
+  if (node.getAttribute("data-testid") === "notification") return false;
+  return Boolean(
+    node.querySelector('a[href*="/status/"]') &&
+      (node.querySelector('[data-testid="User-Name"], [data-testid="tweetText"], [lang]')),
+  );
+}
+
+function looksLikeNotificationBlock(node: Element): boolean {
+  if (isTweetLikeArticle(node)) return false;
+  if (node.querySelector("article") && isTweetLikeArticle(node.querySelector("article")!)) return false;
+  const label = textOf(node);
+  if (!label) return false;
+  if (!REPOST_NOTIFICATION.test(label) && !REPLY_NOTIFICATION.test(label)) return false;
+  return Boolean(node.querySelector('a[href*="/status/"]'));
+}
+
 function notificationCells(doc: Document): Element[] {
-  return queryAll(doc, '[data-testid="cellInnerDiv"], article[data-testid="notification"], [data-testid="notification"]');
+  const cells: Element[] = [];
+  const seen = new Set<Element>();
+
+  const add = (node: Element | null): void => {
+    if (!node || seen.has(node)) return;
+    seen.add(node);
+    cells.push(node);
+  };
+
+  for (const node of queryAll(
+    doc,
+    '[data-testid="cellInnerDiv"], article[data-testid="notification"], [data-testid="notification"]',
+  )) {
+    add(node);
+  }
+
+  for (const node of queryAll(doc, "article, [role='article'], li, section, div")) {
+    if (!looksLikeNotificationBlock(node)) continue;
+    if (cells.some((cell) => cell.contains(node) && cell !== node)) continue;
+    add(node);
+  }
+
+  return cells;
 }
 
 function actorFromNotificationCell(cell: Element): { handle: string; name: string; link: Element } | null {
@@ -108,7 +150,7 @@ function actorFromNotificationCell(cell: Element): { handle: string; name: strin
     const href = link.getAttribute("href") ?? "";
     if (/\/status\//.test(href)) continue;
     const handle = normalizeHandle(href.split("/").filter(Boolean)[0]);
-    if (!handle) continue;
+    if (!handle || isReservedPathSegment(handle)) continue;
     return { handle, name: textOf(link) || handle, link };
   }
   return null;
@@ -121,14 +163,16 @@ function statusFromNotificationCell(
   const links = queryAll(cell, 'a[href*="/status/"]');
   let fallback: { handle: string; tweetId: string } | null = null;
   for (const link of links) {
-    const href = link.getAttribute("href") ?? "";
-    const statusMatch = /\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/.exec(href);
-    if (!statusMatch?.[1] || !statusMatch[2]) continue;
-    const parsed = { handle: statusMatch[1].toLowerCase(), tweetId: statusMatch[2] };
+    const parsed = parseStatusHref(link.getAttribute("href"));
+    if (!parsed) continue;
     if (preferredHandle && parsed.handle === preferredHandle) return parsed;
     if (!fallback) fallback = parsed;
   }
   return fallback;
+}
+
+function notificationCreatedAt(cell: Element, tweetId: string): string {
+  return resolveCreatedAt(cell.querySelector("time")?.getAttribute("datetime"), tweetId);
 }
 
 function extractRepostNotifications(
@@ -138,7 +182,7 @@ function extractRepostNotifications(
   const items: CapturedItem[] = [];
 
   for (const cell of notificationCells(doc)) {
-    if (cell.querySelector('article[data-testid="tweet"]')) continue;
+    if (cell.querySelector('article[data-testid="tweet"]') || isTweetLikeArticle(cell)) continue;
     const label = textOf(cell);
     if (!REPOST_NOTIFICATION.test(label)) continue;
 
@@ -156,7 +200,7 @@ function extractRepostNotifications(
       conversationId: status.tweetId,
       inReplyToTweetId: null,
       url: statusUrl(status.handle ?? ownerHandle ?? "i", status.tweetId),
-      createdAt: cell.querySelector("time")?.getAttribute("datetime") ?? "",
+      createdAt: notificationCreatedAt(cell, status.tweetId),
       unreadCount: null,
     });
   }
@@ -171,7 +215,7 @@ function extractReplyNotifications(
   const items: CapturedItem[] = [];
 
   for (const cell of notificationCells(doc)) {
-    if (cell.querySelector('article[data-testid="tweet"]')) continue;
+    if (cell.querySelector('article[data-testid="tweet"]') || isTweetLikeArticle(cell)) continue;
     const label = textOf(cell);
     if (!REPLY_NOTIFICATION.test(label)) continue;
     if (REPOST_NOTIFICATION.test(label)) continue;
@@ -190,7 +234,7 @@ function extractReplyNotifications(
       conversationId: null,
       inReplyToTweetId: null,
       url: statusUrl(status.handle, status.tweetId),
-      createdAt: cell.querySelector("time")?.getAttribute("datetime") ?? "",
+      createdAt: notificationCreatedAt(cell, status.tweetId),
       unreadCount: null,
     });
   }

@@ -31,6 +31,10 @@ export function messagesUrl(): string {
   return "https://x.com/messages";
 }
 
+export function chatUrl(): string {
+  return "https://x.com/i/chat";
+}
+
 export function conversationUrl(conversationId: string): string {
   return `https://x.com/messages/${conversationId}`;
 }

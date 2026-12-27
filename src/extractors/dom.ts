@@ -11,13 +11,29 @@ export function closestAttr(element: Element, selector: string, attr: string): s
   return match?.getAttribute(attr) ?? null;
 }
 
+const STATUS_PATH = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)(?:\/|$)/;
 const STATUS_HREF = /\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/;
 
 export function parseStatusHref(href: string | null | undefined): { handle: string; tweetId: string } | null {
   if (!href) return null;
+
+  try {
+    const url = href.startsWith("http") ? new URL(href) : new URL(href, "https://x.com");
+    const match = STATUS_PATH.exec(url.pathname);
+    if (match?.[1] && match[2]) {
+      return { handle: match[1].toLowerCase(), tweetId: match[2] };
+    }
+  } catch {
+    // Fall through to the regex matcher for non-URL hrefs.
+  }
+
   const match = STATUS_HREF.exec(href);
   if (!match?.[1] || !match[2]) return null;
   return { handle: match[1].toLowerCase(), tweetId: match[2] };
+}
+
+export function canonicalStatusHref(handle: string, tweetId: string): string {
+  return `/${handle}/status/${tweetId}`;
 }
 
 export function parseHandleHref(href: string | null | undefined): string | null {
