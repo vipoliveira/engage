@@ -59,6 +59,7 @@ export interface AppMeta {
   handleOverride: string | null;
   lastDetectedHandle: string | null;
   sessionLoggedIn: boolean | null;
+  lastNotificationsSyncAt: string | null;
 }
 
 export interface QueueFilters {
@@ -94,5 +95,6 @@ export function emptyMeta(): AppMeta {
     handleOverride: null,
     lastDetectedHandle: null,
     sessionLoggedIn: null,
+    lastNotificationsSyncAt: null,
   };
 }

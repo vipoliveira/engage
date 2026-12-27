@@ -121,6 +121,13 @@ export class AccountStore {
     return next;
   }
 
+  async setLastNotificationsSyncAt(syncedAt: string): Promise<AppMeta> {
+    const meta = await this.getMeta();
+    const next = { ...meta, lastNotificationsSyncAt: syncedAt };
+    await this.saveMeta(next);
+    return next;
+  }
+
   async setHandleOverride(handle: string | null): Promise<AppMeta> {
     const meta = await this.getMeta();
     const normalized = handle ? normalizeHandle(handle) : null;

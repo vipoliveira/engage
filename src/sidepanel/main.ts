@@ -6,6 +6,15 @@ import {
   formatSyncRelative,
   isQueueAgeOld,
 } from "../core/time";
+import {
+  createSyncGuard,
+  emptyQueueView,
+  headerSyncLabel,
+  NOTIFICATIONS_SYNC_NOTICE,
+  OPEN_NOTIFICATIONS_CTA,
+  syncProgressPercent,
+  type SyncProgressStage,
+} from "../core/sync";
 import type { ItemStatus, QueueItem, QueueSort, TypeFilter } from "../core/types";
 import type { ExtensionMessage, PanelState, SyncResponse } from "../shared/messages";
 import "./tokens.css";
@@ -27,6 +36,9 @@ interface UiState {
   handleInput: string;
   notice: string | null;
   error: string | null;
+  notificationsHint: boolean;
+  syncing: boolean;
+  syncStage: SyncProgressStage | null;
 }
 
 const ui: UiState = {
@@ -37,7 +49,12 @@ const ui: UiState = {
   handleInput: "",
   notice: null,
   error: null,
+  notificationsHint: false,
+  syncing: false,
+  syncStage: null,
 };
+
+const syncGuard = createSyncGuard();
 
 const app = document.querySelector<HTMLDivElement>("#app");
 
@@ -57,6 +74,7 @@ async function send<T>(message: ExtensionMessage): Promise<T> {
 function clearMessages(): void {
   ui.notice = null;
   ui.error = null;
+  ui.notificationsHint = false;
 }
 
 async function refresh(): Promise<void> {
@@ -140,7 +158,7 @@ function renderLoggedOut(panel: PanelState | null): string {
       <header class="header">
         <div class="header-row">
           <div class="brand">
-            <h1 class="wordmark">Engaje</h1>
+            <h1 class="wordmark">Engage</h1>
             <span class="count">—</span>
           </div>
         </div>
@@ -149,11 +167,11 @@ function renderLoggedOut(panel: PanelState | null): string {
         <div class="state-mid">
           <div class="state-mark lock">${ICONS.lock}</div>
           <h2>Você não está logado no X</h2>
-          <p>O Engaje lê seus replies e reposts pela sessão aberta no x.com deste navegador. Entre na sua conta para carregar a fila.</p>
+          <p>O Engage lê seus replies e reposts pela sessão aberta no x.com deste navegador. Entre na sua conta para carregar a fila.</p>
           <div class="state-row">
             <button type="button" class="btn btn-primary" id="open-x">Abrir x.com ${ICONS.external}</button>
           </div>
-          <p class="state-note">Nada é enviado em seu nome. O Engaje só lê a fila e abre o post para você responder.</p>
+          <p class="state-note">Nada é enviado em seu nome. O Engage só lê a fila e abre o post para você responder.</p>
           ${
             panel?.activeHandle
               ? ""
@@ -172,6 +190,35 @@ function renderLoggedOut(panel: PanelState | null): string {
   `;
 }
 
+function renderNotificationsNotice(): string {
+  return `
+    <div class="sync-hint">
+      <p>${escapeHtml(ui.notice ?? NOTIFICATIONS_SYNC_NOTICE)}</p>
+      <button type="button" class="btn btn-primary" id="open-notifications">${escapeHtml(OPEN_NOTIFICATIONS_CTA)} ${ICONS.external}</button>
+    </div>
+  `;
+}
+
+function renderNeedsNotifications(panel: PanelState, counts: ReturnType<typeof countByStatus>): string {
+  return `
+    <section class="panel">
+      ${renderHeader(panel, 0, { all: 0, reply: 0, repost: 0 }, false)}
+      <div class="state">
+        <div class="state-mid">
+          <h2>Sincronize pelas notificações</h2>
+          <p>${escapeHtml(NOTIFICATIONS_SYNC_NOTICE)}</p>
+          <div class="state-row">
+            <button type="button" class="btn btn-primary" id="open-notifications">${escapeHtml(OPEN_NOTIFICATIONS_CTA)} ${ICONS.external}</button>
+            <button type="button" class="btn btn-secondary" id="sync"${syncButtonAttrs()}>${ICONS.refresh}Verificar novamente</button>
+          </div>
+          <p class="state-note">A fila só fica completa depois de ler x.com/notifications. Esta página sozinha não confirma Inbox zero.</p>
+        </div>
+      </div>
+      ${renderStatusSwitch(counts)}
+    </section>
+  `;
+}
+
 function renderInboxZero(panel: PanelState, counts: ReturnType<typeof countByStatus>): string {
   const handle = panel.activeHandle ? displayHandle(panel.activeHandle) : "@conta";
   return `
@@ -183,13 +230,34 @@ function renderInboxZero(panel: PanelState, counts: ReturnType<typeof countBySta
           <h2>Inbox zero</h2>
           <p>Nenhum reply ou repost esperando resposta no ${escapeHtml(handle)}.</p>
           <div class="state-row">
-            <button type="button" class="btn btn-secondary" id="sync">${ICONS.refresh}Verificar novamente</button>
-            <span class="sync">${escapeHtml(formatSyncRelative(panel.lastSyncAt))}</span>
+            <button type="button" class="btn btn-secondary" id="sync"${syncButtonAttrs()}>${ICONS.refresh}Verificar novamente</button>
+            <span class="sync">${escapeHtml(headerSyncLabel(ui.syncing, formatSyncRelative(panel.lastSyncAt)))}</span>
           </div>
         </div>
       </div>
       ${renderStatusSwitch(counts)}
     </section>
+  `;
+}
+
+function syncButtonAttrs(): string {
+  return ui.syncing ? ` disabled aria-busy="true"` : "";
+}
+
+function renderSyncProgress(): string {
+  if (!ui.syncing) return "";
+  const percent = syncProgressPercent(ui.syncStage);
+  if (percent === null) {
+    return `
+      <div class="sync-progress indeterminate" role="progressbar" aria-label="Sincronizando" aria-busy="true">
+        <span class="sync-progress-bar"></span>
+      </div>
+    `;
+  }
+  return `
+    <div class="sync-progress" role="progressbar" aria-label="Sincronizando" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+      <span class="sync-progress-bar" style="width: ${percent}%"></span>
+    </div>
   `;
 }
 
@@ -203,7 +271,7 @@ function renderHeader(
     <header class="header">
       <div class="header-row">
         <div class="brand">
-          <h1 class="wordmark">Engaje</h1>
+          <h1 class="wordmark">Engage</h1>
           <span class="count">
             ${pending > 0 ? `<span class="dot"></span>` : ""}
             <strong>${pending}</strong>
@@ -211,8 +279,8 @@ function renderHeader(
           </span>
         </div>
         <div class="sync">
-          <span>${escapeHtml(formatSyncRelative(panel.lastSyncAt))}</span>
-          <button type="button" class="icon-btn" id="sync" aria-label="Atualizar">${ICONS.refresh}</button>
+          <span>${escapeHtml(headerSyncLabel(ui.syncing, formatSyncRelative(panel.lastSyncAt)))}</span>
+          <button type="button" class="icon-btn" id="sync" aria-label="Atualizar"${syncButtonAttrs()}>${ICONS.refresh}</button>
         </div>
       </div>
       <div class="header-tools">
@@ -230,6 +298,7 @@ function renderHeader(
             : ""
         }
       </div>
+      ${renderSyncProgress()}
     </header>
   `;
 }
@@ -271,7 +340,7 @@ function render(): void {
         <header class="header">
           <div class="header-row">
             <div class="brand">
-              <h1 class="wordmark">Engaje</h1>
+              <h1 class="wordmark">Engage</h1>
               <span class="count">—</span>
             </div>
           </div>
@@ -279,7 +348,7 @@ function render(): void {
         <div class="state">
           <div class="state-mid">
             <h2>Informe o @ da conta</h2>
-            <p>O Engaje não detectou o handle logado. Salve o @ para isolar a fila desta conta.</p>
+            <p>O Engage não detectou o handle logado. Salve o @ para isolar a fila desta conta.</p>
             <div class="handle-fallback">
               <input id="handle-input" value="${escapeHtml(ui.handleInput)}" placeholder="vipoliveiraxyz" />
               <button type="button" class="btn btn-secondary" id="save-handle">Salvar @</button>
@@ -293,7 +362,14 @@ function render(): void {
   }
 
   if (ui.status === "pending" && pendingItems.length === 0) {
-    app.innerHTML = renderInboxZero(panel, counts);
+    const emptyView = emptyQueueView({
+      pendingCount: 0,
+      lastNotificationsSyncAt: panel.lastNotificationsSyncAt,
+    });
+    app.innerHTML =
+      emptyView === "needs-notifications" || ui.notificationsHint
+        ? renderNeedsNotifications(panel, counts)
+        : renderInboxZero(panel, counts);
     bind();
     return;
   }
@@ -302,7 +378,15 @@ function render(): void {
     <section class="panel">
       ${renderHeader(panel, counts.pending, types, visible.length > 0 || ui.status === "pending")}
       ${ui.error ? `<p class="notice error">${escapeHtml(ui.error)}</p>` : ""}
-      ${ui.notice ? `<p class="notice">${escapeHtml(ui.notice)}</p>` : ""}
+      ${
+        ui.syncing
+          ? ""
+          : ui.notificationsHint
+            ? renderNotificationsNotice()
+            : ui.notice
+              ? `<p class="notice">${escapeHtml(ui.notice)}</p>`
+              : ""
+      }
       ${
         visible.length === 0
           ? `<div class="state"><div class="state-mid"><p>Nenhum item neste filtro.</p></div></div>`
@@ -320,27 +404,42 @@ function render(): void {
 }
 
 async function runSync(): Promise<void> {
-  ui.notice = "Sincronizando…";
+  if (!syncGuard.tryStart()) return;
+  ui.syncing = true;
+  ui.syncStage = null;
+  ui.notice = null;
   ui.error = null;
   render();
-  const result = await send<SyncResponse>({ type: "SYNC" });
-  if (result.state) ui.panel = result.state;
-  if (!result.ok) {
-    ui.error = result.error ?? "Falha ao sincronizar.";
-    ui.notice = null;
-  } else {
-    ui.notice = null;
-    ui.error = null;
+  try {
+    const result = await send<SyncResponse>({ type: "SYNC" });
+    if (result.state) ui.panel = result.state;
+    ui.notificationsHint = Boolean(result.needsNotificationsTab);
+    if (!result.ok) {
+      ui.error = result.error ?? "Falha ao sincronizar.";
+      ui.notice = result.notice ?? null;
+    } else {
+      ui.notice = result.notice ?? null;
+      ui.error = null;
+    }
+  } finally {
+    ui.syncing = false;
+    ui.syncStage = null;
+    syncGuard.finish();
+    render();
   }
-  render();
 }
 
 function bind(): void {
   document.querySelector("#sync")?.addEventListener("click", () => {
+    if (ui.syncing) return;
     void runSync();
   });
 
   document.querySelector("#open-x")?.addEventListener("click", async () => {
+    await send({ type: "OPEN_NOTIFICATIONS" });
+  });
+
+  document.querySelector("#open-notifications")?.addEventListener("click", async () => {
     await send({ type: "OPEN_NOTIFICATIONS" });
   });
 
@@ -401,6 +500,12 @@ function bind(): void {
 
 chrome.storage.onChanged.addListener((_changes, area) => {
   if (area === "local") void refresh();
+});
+
+chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
+  if (message?.type !== "SYNC_PROGRESS" || !ui.syncing) return;
+  ui.syncStage = message.stage;
+  render();
 });
 
 void refresh();
