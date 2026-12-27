@@ -1,6 +1,6 @@
 export function formatQueueAge(iso: string, now = Date.now()): string {
   const then = Date.parse(iso);
-  if (Number.isNaN(then)) return "—";
+  if (Number.isNaN(then)) return "n/d";
 
   const deltaMs = Math.max(0, now - then);
   const minutes = Math.floor(deltaMs / 60_000);

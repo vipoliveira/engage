@@ -3,6 +3,7 @@ import { filterAndSortQueue } from "../src/core/queue";
 import {
   COMPACT_SORT_LABEL,
   INBOX_ZERO_COPY,
+  INBOX_ZERO_TITLE,
   LOGGED_OUT_COPY,
   MISSING_HANDLE_PLACEHOLDER,
   MISSING_HANDLE_PROMPT,
@@ -97,8 +98,9 @@ describe("four-tab queue filtering", () => {
   });
 
   it("updates inbox zero and logged-out copy to include DMs while keeping the safety note", () => {
-    expect(INBOX_ZERO_COPY("@vipoliveiraxyz")).toBe(
-      "Nenhum reply, repost ou DM esperando resposta no @vipoliveiraxyz.",
+    expect(INBOX_ZERO_TITLE).toBe("Tudo em dia");
+    expect(INBOX_ZERO_COPY).toBe(
+      "Nenhum reply, repost ou DM pendente na sua fila agora.",
     );
     expect(LOGGED_OUT_COPY).toContain("replies, reposts e DMs");
     expect(SAFETY_NOTE).toBe(

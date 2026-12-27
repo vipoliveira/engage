@@ -21,8 +21,9 @@ export const SORT_TITLE: Record<QueueSort, string> = {
   author: "Por autor",
 };
 
-export const INBOX_ZERO_COPY = (handle: string): string =>
-  `Nenhum reply, repost ou DM esperando resposta no ${handle}.`;
+export const INBOX_ZERO_TITLE = "Tudo em dia";
+export const INBOX_ZERO_COPY = "Nenhum reply, repost ou DM pendente na sua fila agora.";
+export const EMPTY_VERIFY_CTA = "Verificar novamente";
 
 export const LOGGED_OUT_COPY =
   "O Engage lê seus replies, reposts e DMs pela sessão aberta no x.com deste navegador. Entre na sua conta para carregar a fila.";

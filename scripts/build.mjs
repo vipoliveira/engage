@@ -60,6 +60,8 @@ await buildIife("src/content/github-star-script.ts", "github-star.js", "EngajeGi
 copyFileSync(resolve(root, "manifest.json"), resolve(dist, "manifest.json"));
 cpSync(resolve(root, "public/icons"), resolve(dist, "icons"), { recursive: true });
 cpSync(resolve(root, "public/fonts"), resolve(dist, "fonts"), { recursive: true });
+cpSync(resolve(root, "public/assets"), resolve(dist, "assets"), { recursive: true });
 copyFileSync(resolve(root, "src/sidepanel/tokens.css"), resolve(dist, "tokens.css"));
+copyFileSync(resolve(root, "src/sidepanel/styles.css"), resolve(dist, "styles.css"));
 
 console.log("Built unpacked extension in dist/");

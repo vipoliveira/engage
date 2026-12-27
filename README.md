@@ -64,7 +64,7 @@ Se o @ logado não for detectado, informe o handle no painel e salve.
 - A fila ativa usa as abas **Todos**, **Replies**, **Reposts** e **DMs**, com ordem compacta **Antigos**, **Recentes** ou **Autor**.
 - Atalhos: `↑`/`↓` movem o foco, `Enter` abre no X, `E` marca Respondido, `I` ignora. **Desfazer** no toast restaura o item.
 - Cada item pendente tem **Abrir no X**, **Respondido** e **Ignorar**. DMs abrem a conversa em `x.com/messages/...`.
-- Sem pendências depois da varredura, o painel mostra **Inbox zero**. Sem sessão no X, mostra **Você não está logado no X**.
+- Sem pendências depois da varredura, o painel mostra **Tudo em dia**. Sem sessão no X, mostra **Você não está logado no X**.
 - Se o X Chat pedir PIN ou estiver indisponível, a varredura segue com replies e reposts e mostra um aviso discreto.
 - O badge da barra mostra a quantidade de itens pendentes e some quando a fila está vazia.
 
