@@ -1,5 +1,17 @@
 import { displayHandle } from "../core/handles";
+import {
+  COMPACT_SORT_LABEL,
+  INBOX_ZERO_COPY,
+  LOGGED_OUT_COPY,
+  SAFETY_NOTE,
+  SORT_TITLE,
+  TYPE_FILTERS,
+  TYPE_TAB_LABEL,
+  dmUnreadSubline,
+  typeCounts,
+} from "../core/panel";
 import { countByStatus, filterAndSortQueue } from "../core/queue";
+import type { ScanProgress } from "../core/scan";
 import {
   formatLastSyncFooter,
   formatQueueAge,
@@ -12,19 +24,11 @@ import {
   headerSyncLabel,
   NOTIFICATIONS_SYNC_NOTICE,
   OPEN_NOTIFICATIONS_CTA,
-  syncProgressPercent,
-  type SyncProgressStage,
 } from "../core/sync";
-import type { ItemStatus, QueueItem, QueueSort, TypeFilter } from "../core/types";
+import { DM_MEDIA_FALLBACK, type ItemStatus, type QueueItem, type QueueSort, type TypeFilter } from "../core/types";
 import type { ExtensionMessage, PanelState, SyncResponse } from "../shared/messages";
 import "./tokens.css";
 import "./styles.css";
-
-const SORT_LABEL: Record<QueueSort, string> = {
-  oldest: "Mais antigos",
-  newest: "Mais recentes",
-  author: "Por autor",
-};
 
 const SORT_CYCLE: QueueSort[] = ["oldest", "newest", "author"];
 
@@ -38,7 +42,7 @@ interface UiState {
   error: string | null;
   notificationsHint: boolean;
   syncing: boolean;
-  syncStage: SyncProgressStage | null;
+  scanProgress: ScanProgress | null;
 }
 
 const ui: UiState = {
@@ -51,7 +55,7 @@ const ui: UiState = {
   error: null,
   notificationsHint: false,
   syncing: false,
-  syncStage: null,
+  scanProgress: null,
 };
 
 const syncGuard = createSyncGuard();
@@ -60,11 +64,13 @@ const app = document.querySelector<HTMLDivElement>("#app");
 
 const ICONS = {
   refresh: `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11 3.7" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M11 1.8v2.6h2.6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
-  external: `<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8A1.5 1.5 0 0 0 13 12.5V10" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9 2h5v5M14 2 7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
+  external: `<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 13 12.5V10" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9 2h5v5M14 2 7.5 8.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
   check: `<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.2 8.2 3 3 6.6-6.6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`,
   lock: `<svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.2" y="7" width="9.6" height="6.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
   reply: `<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 4.2 2.8 7.5l3.4 3.3M3.2 7.5H10a3.2 3.2 0 0 1 3.2 3.2V12" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
   repost: `<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 6.2 2.5 8l1.7 1.8M11.8 9.8 13.5 8l-1.7-1.8M3 8h7.2M13 8H5.8" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
+  dm: `<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="3.4" width="11.6" height="9.2" fill="none" stroke="currentColor" stroke-width="1.25"/><path d="m2.6 4.2 5.4 4.1 5.4-4.1" fill="none" stroke="currentColor" stroke-width="1.25"/></svg>`,
+  sort: `<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6M5 3.2 3.2 5.2M5 3.2 6.8 5.2M11 12.8V3.2M11 12.8 9.2 10.8M11 12.8l1.8-2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
 };
 
 async function send<T>(message: ExtensionMessage): Promise<T> {
@@ -93,26 +99,39 @@ function escapeHtml(value: string): string {
     .replaceAll('"', "&quot;");
 }
 
-function typeCounts(items: QueueItem[], status: ItemStatus): Record<TypeFilter, number> {
-  const scoped = items.filter((item) => item.status === status);
-  return {
-    all: scoped.length,
-    reply: scoped.filter((item) => item.type === "reply").length,
-    repost: scoped.filter((item) => item.type === "repost").length,
-  };
+function itemTypeIcon(type: QueueItem["type"]): string {
+  if (type === "reply") return ICONS.reply;
+  if (type === "repost") return ICONS.repost;
+  return ICONS.dm;
 }
 
-function itemBody(item: QueueItem): { context: string | null; text: string; muted: boolean } {
+function itemTypeLabel(type: QueueItem["type"]): string {
+  if (type === "reply") return "Reply";
+  if (type === "repost") return "Repost";
+  return "DM";
+}
+
+function itemBody(item: QueueItem): { context: string | null; text: string; muted: boolean; clamp: boolean } {
+  if (item.type === "dm") {
+    const mediaOnly = !item.excerpt.trim() || item.excerpt === DM_MEDIA_FALLBACK;
+    return {
+      context: dmUnreadSubline(item.unreadCount),
+      text: mediaOnly ? DM_MEDIA_FALLBACK : item.excerpt,
+      muted: mediaOnly,
+      clamp: true,
+    };
+  }
   if (item.type === "repost") {
     if (!item.excerpt.trim()) {
-      return { context: null, text: "Repostou seu post sem comentário.", muted: true };
+      return { context: null, text: "Repostou seu post sem comentário.", muted: true, clamp: false };
     }
-    return { context: null, text: `"${item.excerpt}"`, muted: false };
+    return { context: null, text: `"${item.excerpt}"`, muted: false, clamp: false };
   }
   return {
     context: null,
     text: item.excerpt || "Sem texto capturado.",
     muted: false,
+    clamp: false,
   };
 }
 
@@ -135,13 +154,13 @@ function renderItem(item: QueueItem): string {
   return `
     <article class="item" data-id="${escapeHtml(item.id)}">
       <div class="item-meta">
-        <span class="item-type">${item.type === "reply" ? ICONS.reply : ICONS.repost}${item.type === "reply" ? "Reply" : "Repost"}</span>
+        <span class="item-type">${itemTypeIcon(item.type)}${itemTypeLabel(item.type)}</span>
         <span class="item-name">${escapeHtml(item.authorName)}</span>
         <span class="item-handle">${escapeHtml(displayHandle(item.authorHandle))}</span>
         <span class="${ageClass}">${escapeHtml(formatQueueAge(item.createdAt))}</span>
       </div>
       ${body.context ? `<p class="item-context">${escapeHtml(body.context)}</p>` : ""}
-      <p class="item-text${body.muted ? " repost-empty" : ""}">${escapeHtml(body.text)}</p>
+      <p class="item-text${body.muted ? " muted" : ""}${body.clamp ? " clamp" : ""}">${escapeHtml(body.text)}</p>
       <div class="item-actions">
         <a class="btn btn-primary" href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">Abrir no X ${ICONS.external}</a>
         ${repliedAction}
@@ -149,6 +168,30 @@ function renderItem(item: QueueItem): string {
         ${pendingAction}
       </div>
     </article>
+  `;
+}
+
+function renderScanChrome(): string {
+  if (!ui.syncing) return "";
+  const progress = ui.scanProgress;
+  const percent = progress?.percent ?? 6;
+  const status = progress
+    ? `<strong>${escapeHtml(progress.index)}</strong> ${escapeHtml(progress.description)}`
+    : "Sincronizando…";
+  return `
+    <div class="scan-chrome">
+      <div class="sync-progress" role="progressbar" aria-label="${escapeHtml(progress?.label ?? "Sincronizando")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+        <span class="sync-progress-bar" style="width: ${percent}%"></span>
+      </div>
+      <div class="scan-status">
+        <span class="scan-status-text">${status}</span>
+        ${
+          progress?.cancellable !== false
+            ? `<button type="button" class="scan-cancel" id="cancel-scan">Cancelar</button>`
+            : ""
+        }
+      </div>
+    </div>
   `;
 }
 
@@ -167,11 +210,11 @@ function renderLoggedOut(panel: PanelState | null): string {
         <div class="state-mid">
           <div class="state-mark lock">${ICONS.lock}</div>
           <h2>Você não está logado no X</h2>
-          <p>O Engage lê seus replies e reposts pela sessão aberta no x.com deste navegador. Entre na sua conta para carregar a fila.</p>
+          <p>${escapeHtml(LOGGED_OUT_COPY)}</p>
           <div class="state-row">
             <button type="button" class="btn btn-primary" id="open-x">Abrir x.com ${ICONS.external}</button>
           </div>
-          <p class="state-note">Nada é enviado em seu nome. O Engage só lê a fila e abre o post para você responder.</p>
+          <p class="state-note">${escapeHtml(SAFETY_NOTE)}</p>
           ${
             panel?.activeHandle
               ? ""
@@ -202,7 +245,8 @@ function renderNotificationsNotice(): string {
 function renderNeedsNotifications(panel: PanelState, counts: ReturnType<typeof countByStatus>): string {
   return `
     <section class="panel">
-      ${renderHeader(panel, 0, { all: 0, reply: 0, repost: 0 }, false)}
+      ${renderHeader(panel, 0, { all: 0, reply: 0, repost: 0, dm: 0 }, false)}
+      ${renderScanChrome()}
       <div class="state">
         <div class="state-mid">
           <h2>Sincronize pelas notificações</h2>
@@ -223,12 +267,13 @@ function renderInboxZero(panel: PanelState, counts: ReturnType<typeof countBySta
   const handle = panel.activeHandle ? displayHandle(panel.activeHandle) : "@conta";
   return `
     <section class="panel">
-      ${renderHeader(panel, 0, { all: 0, reply: 0, repost: 0 }, false)}
+      ${renderHeader(panel, 0, { all: 0, reply: 0, repost: 0, dm: 0 }, false)}
+      ${renderScanChrome()}
       <div class="state">
         <div class="state-mid">
           <div class="state-mark">${ICONS.check}</div>
           <h2>Inbox zero</h2>
-          <p>Nenhum reply ou repost esperando resposta no ${escapeHtml(handle)}.</p>
+          <p>${escapeHtml(INBOX_ZERO_COPY(handle))}</p>
           <div class="state-row">
             <button type="button" class="btn btn-secondary" id="sync"${syncButtonAttrs()}>${ICONS.refresh}Verificar novamente</button>
             <span class="sync">${escapeHtml(headerSyncLabel(ui.syncing, formatSyncRelative(panel.lastSyncAt)))}</span>
@@ -242,23 +287,6 @@ function renderInboxZero(panel: PanelState, counts: ReturnType<typeof countBySta
 
 function syncButtonAttrs(): string {
   return ui.syncing ? ` disabled aria-busy="true"` : "";
-}
-
-function renderSyncProgress(): string {
-  if (!ui.syncing) return "";
-  const percent = syncProgressPercent(ui.syncStage);
-  if (percent === null) {
-    return `
-      <div class="sync-progress indeterminate" role="progressbar" aria-label="Sincronizando" aria-busy="true">
-        <span class="sync-progress-bar"></span>
-      </div>
-    `;
-  }
-  return `
-    <div class="sync-progress" role="progressbar" aria-label="Sincronizando" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
-      <span class="sync-progress-bar" style="width: ${percent}%"></span>
-    </div>
-  `;
 }
 
 function renderHeader(
@@ -285,20 +313,16 @@ function renderHeader(
       </div>
       <div class="header-tools">
         <nav class="tabs" aria-label="Tipo">
-          ${(["all", "reply", "repost"] as TypeFilter[])
-            .map((type) => {
-              const label = type === "all" ? "Todos" : type === "reply" ? "Replies" : "Reposts";
-              return `<button type="button" class="tab" data-type="${type}" aria-selected="${ui.type === type}">${label} <span class="n">${types[type]}</span></button>`;
-            })
-            .join("")}
+          ${TYPE_FILTERS.map((type) => {
+            return `<button type="button" class="tab" data-type="${type}" aria-selected="${ui.type === type}">${TYPE_TAB_LABEL[type]} <span class="n">${types[type]}</span></button>`;
+          }).join("")}
         </nav>
         ${
           showSort
-            ? `<button type="button" class="sort" id="sort">${escapeHtml(SORT_LABEL[ui.sort])} ⌄</button>`
+            ? `<button type="button" class="sort" id="sort" title="${escapeHtml(SORT_TITLE[ui.sort])}" aria-label="${escapeHtml(SORT_TITLE[ui.sort])}"><span class="sort-label">${escapeHtml(COMPACT_SORT_LABEL[ui.sort])} ⌄</span><span class="sort-compact" aria-hidden="true">${ICONS.sort}</span></button>`
             : ""
         }
       </div>
-      ${renderSyncProgress()}
     </header>
   `;
 }
@@ -361,7 +385,7 @@ function render(): void {
     return;
   }
 
-  if (ui.status === "pending" && pendingItems.length === 0) {
+  if (ui.status === "pending" && pendingItems.length === 0 && !ui.syncing) {
     const emptyView = emptyQueueView({
       pendingCount: 0,
       lastNotificationsSyncAt: panel.lastNotificationsSyncAt,
@@ -376,7 +400,8 @@ function render(): void {
 
   app.innerHTML = `
     <section class="panel">
-      ${renderHeader(panel, counts.pending, types, visible.length > 0 || ui.status === "pending")}
+      ${renderHeader(panel, counts.pending, types, visible.length > 0 || ui.status === "pending" || pendingItems.length > 0)}
+      ${renderScanChrome()}
       ${ui.error ? `<p class="notice error">${escapeHtml(ui.error)}</p>` : ""}
       ${
         ui.syncing
@@ -406,7 +431,7 @@ function render(): void {
 async function runSync(): Promise<void> {
   if (!syncGuard.tryStart()) return;
   ui.syncing = true;
-  ui.syncStage = null;
+  ui.scanProgress = null;
   ui.notice = null;
   ui.error = null;
   render();
@@ -414,7 +439,10 @@ async function runSync(): Promise<void> {
     const result = await send<SyncResponse>({ type: "SYNC" });
     if (result.state) ui.panel = result.state;
     ui.notificationsHint = Boolean(result.needsNotificationsTab);
-    if (!result.ok) {
+    if (result.cancelled) {
+      ui.notice = result.notice ?? "Varredura cancelada. Os itens já capturados foram mantidos.";
+      ui.error = null;
+    } else if (!result.ok) {
       ui.error = result.error ?? "Falha ao sincronizar.";
       ui.notice = result.notice ?? null;
     } else {
@@ -423,7 +451,7 @@ async function runSync(): Promise<void> {
     }
   } finally {
     ui.syncing = false;
-    ui.syncStage = null;
+    ui.scanProgress = null;
     syncGuard.finish();
     render();
   }
@@ -433,6 +461,10 @@ function bind(): void {
   document.querySelector("#sync")?.addEventListener("click", () => {
     if (ui.syncing) return;
     void runSync();
+  });
+
+  document.querySelector("#cancel-scan")?.addEventListener("click", async () => {
+    await send({ type: "CANCEL_SCAN" });
   });
 
   document.querySelector("#open-x")?.addEventListener("click", async () => {
@@ -503,8 +535,8 @@ chrome.storage.onChanged.addListener((_changes, area) => {
 });
 
 chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
-  if (message?.type !== "SYNC_PROGRESS" || !ui.syncing) return;
-  ui.syncStage = message.stage;
+  if (message?.type !== "SCAN_PROGRESS" || !ui.syncing) return;
+  ui.scanProgress = message.progress;
   render();
 });
 

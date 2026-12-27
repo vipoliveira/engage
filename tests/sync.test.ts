@@ -89,6 +89,7 @@ describe("non-notifications sync state", () => {
       }),
     ).toBe("inbox-zero");
     expect(NOTIFICATIONS_SYNC_NOTICE).toContain("x.com/notifications");
+    expect(NOTIFICATIONS_SYNC_NOTICE).toContain("DMs");
     expect(OPEN_NOTIFICATIONS_CTA).toBe("Abrir notificações no X");
   });
 });

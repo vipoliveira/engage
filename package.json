@@ -2,7 +2,7 @@
   "name": "engaje",
   "version": "0.1.0",
   "private": true,
-  "description": "Chrome MV3 extension to triage unreplied X replies and reposts",
+  "description": "Chrome MV3 extension to triage unreplied X replies, reposts, and DMs",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",

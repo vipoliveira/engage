@@ -16,6 +16,11 @@ export function isLoggedOutXPage(pageUrl: string): boolean {
 export function isUsableCapture(capture: CaptureResult): boolean {
   if (isLoggedOutXPage(capture.pageUrl)) return false;
   return Boolean(
-    capture.detectedHandle || capture.items.length > 0 || capture.ownerReplies.length > 0,
+    capture.detectedHandle ||
+      capture.items.length > 0 ||
+      capture.ownerReplies.length > 0 ||
+      capture.chatLocked ||
+      (capture.profilePosts?.length ?? 0) > 0 ||
+      (capture.resolvedDmConversationIds?.length ?? 0) > 0,
   );
 }

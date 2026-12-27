@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { isLoggedOutXPage, isUsableCapture } from "../src/core/capture-guard";
-import type { CaptureResult } from "../src/core/types";
+import { emptyCaptureResult, type CaptureResult } from "../src/core/types";
 
 function capture(overrides: Partial<CaptureResult> = {}): CaptureResult {
-  return {
-    detectedHandle: null,
+  return emptyCaptureResult({
     pageUrl: "https://x.com/notifications",
-    items: [],
-    ownerReplies: [],
     capturedAt: "2026-12-22T12:00:00.000Z",
     ...overrides,
-  };
+  });
 }
 
 describe("capture guard", () => {
@@ -50,6 +47,7 @@ describe("capture guard", () => {
               inReplyToTweetId: null,
               url: "https://x.com/marina_leitora/status/1",
               createdAt: "2026-12-20T10:00:00.000Z",
+              unreadCount: null,
             },
           ],
         }),

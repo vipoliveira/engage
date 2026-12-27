@@ -1,6 +1,7 @@
 import { handlesEqual, normalizeHandle } from "../core/handles";
-import type { CaptureResult, CapturedItem, OwnerReplySignal } from "../core/types";
+import type { CaptureResult, CapturedItem, OwnerReplySignal, ProfilePost } from "../core/types";
 import { statusUrl } from "../shared/urls";
+import { extractDirectMessages } from "./dm";
 import { queryAll, textOf } from "./dom";
 import { detectLoggedInHandle } from "./handle";
 import { parseXPage } from "./page";
@@ -20,6 +21,7 @@ function toCapturedReply(tweet: ParsedTweet, conversationId: string | null): Cap
     inReplyToTweetId: conversationId,
     url: tweet.url,
     createdAt: tweet.createdAt,
+    unreadCount: null,
   };
 }
 
@@ -36,6 +38,7 @@ function toCapturedRepost(tweet: ParsedTweet): CapturedItem | null {
     inReplyToTweetId: null,
     url: tweet.url,
     createdAt: tweet.createdAt,
+    unreadCount: null,
   };
 }
 
@@ -125,10 +128,50 @@ function extractRepostNotifications(
       inReplyToTweetId: null,
       url: statusUrl(statusMatch[1] ?? ownerHandle ?? "i", statusMatch[2]),
       createdAt: cell.querySelector("time")?.getAttribute("datetime") ?? "",
+      unreadCount: null,
     });
   }
 
   return items;
+}
+
+function collectProfilePosts(
+  tweets: ParsedTweet[],
+  ownerHandle: string | null,
+  pageKind: ReturnType<typeof parseXPage>["kind"],
+  pageHandle: string | null,
+): ProfilePost[] {
+  if (pageKind !== "profile" || !ownerHandle) return [];
+  if (pageHandle && !handlesEqual(pageHandle, ownerHandle)) return [];
+
+  const posts: ProfilePost[] = [];
+  const seen = new Set<string>();
+  for (const tweet of tweets) {
+    if (tweet.isRepost) continue;
+    if (!handlesEqual(tweet.authorHandle, ownerHandle)) continue;
+    if (tweet.inReplyToHandle) continue;
+    if (seen.has(tweet.tweetId)) continue;
+    seen.add(tweet.tweetId);
+    posts.push({
+      tweetId: tweet.tweetId,
+      url: tweet.url,
+      createdAt: tweet.createdAt,
+    });
+  }
+  return posts;
+}
+
+function oldestTimestamp(values: Array<string | null | undefined>): string | null {
+  let oldest: string | null = null;
+  let oldestMs = Number.POSITIVE_INFINITY;
+  for (const value of values) {
+    if (!value) continue;
+    const ms = Date.parse(value);
+    if (Number.isNaN(ms) || ms >= oldestMs) continue;
+    oldestMs = ms;
+    oldest = value;
+  }
+  return oldest;
 }
 
 export function captureFromDocument(
@@ -149,33 +192,45 @@ export function captureFromDocument(
   const items: CapturedItem[] = [];
   const seen = new Set<string>();
 
-  for (const tweet of tweets) {
-    if (tweet.isRepost) {
-      const repost = toCapturedRepost(tweet);
-      if (!repost) continue;
-      if (ownerHandle && handlesEqual(repost.authorHandle, ownerHandle)) continue;
-      const key = `repost:${repost.authorHandle}:${repost.tweetId}`;
+  if (page.kind !== "messages") {
+    for (const tweet of tweets) {
+      if (tweet.isRepost) {
+        const repost = toCapturedRepost(tweet);
+        if (!repost) continue;
+        if (ownerHandle && handlesEqual(repost.authorHandle, ownerHandle)) continue;
+        const key = `repost:${repost.authorHandle}:${repost.tweetId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push(repost);
+        continue;
+      }
+
+      if (!shouldCaptureReply(tweet, ownerHandle, page.kind, page.handle)) continue;
+      const key = `reply:${tweet.tweetId}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      items.push(repost);
-      continue;
+      items.push(toCapturedReply(tweet, conversationId));
     }
 
-    if (!shouldCaptureReply(tweet, ownerHandle, page.kind, page.handle)) continue;
-    const key = `reply:${tweet.tweetId}`;
+    if (page.kind === "notifications" || page.kind === "mentions") {
+      for (const extra of extractRepostNotifications(doc, ownerHandle)) {
+        const key = `repost:${extra.authorHandle}:${extra.tweetId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push(extra);
+      }
+    }
+  }
+
+  const dms = extractDirectMessages(doc, pageUrl, ownerHandle);
+  for (const dm of dms.items) {
+    const key = `dm:${dm.conversationId ?? dm.tweetId}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    items.push(toCapturedReply(tweet, conversationId));
+    items.push(dm);
   }
 
-  if (page.kind === "notifications" || page.kind === "mentions") {
-    for (const extra of extractRepostNotifications(doc, ownerHandle)) {
-      const key = `repost:${extra.authorHandle}:${extra.tweetId}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      items.push(extra);
-    }
-  }
+  const profilePosts = collectProfilePosts(tweets, ownerHandle, page.kind, page.handle);
 
   return {
     detectedHandle,
@@ -183,5 +238,14 @@ export function captureFromDocument(
     items,
     ownerReplies: collectOwnerReplies(tweets, ownerHandle, conversationId),
     capturedAt: nowIso,
+    chatLocked: dms.lock.locked,
+    chatLockReason: dms.lock.reason,
+    profilePosts,
+    resolvedDmConversationIds: dms.resolvedConversationIds,
+    oldestVisibleAt: oldestTimestamp([
+      ...tweets.map((tweet) => tweet.createdAt),
+      ...items.map((item) => item.createdAt),
+      ...profilePosts.map((post) => post.createdAt),
+    ]),
   };
 }
