@@ -1,0 +1,130 @@
+import { normalizeHandle } from "./handles";
+import {
+  META_STORAGE_KEY,
+  accountStorageKey,
+  emptyAccountState,
+  emptyMeta,
+  type AccountState,
+  type AppMeta,
+} from "./types";
+
+export interface StorageAdapter {
+  get<T>(key: string): Promise<T | undefined>;
+  set<T>(key: string, value: T): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
+export class MemoryStorageAdapter implements StorageAdapter {
+  private readonly data = new Map<string, unknown>();
+
+  async get<T>(key: string): Promise<T | undefined> {
+    if (!this.data.has(key)) return undefined;
+    return structuredClone(this.data.get(key)) as T;
+  }
+
+  async set<T>(key: string, value: T): Promise<void> {
+    this.data.set(key, structuredClone(value));
+  }
+
+  async remove(key: string): Promise<void> {
+    this.data.delete(key);
+  }
+
+  keys(): string[] {
+    return [...this.data.keys()];
+  }
+}
+
+export class ChromeLocalStorageAdapter implements StorageAdapter {
+  async get<T>(key: string): Promise<T | undefined> {
+    const result = await chrome.storage.local.get(key);
+    if (!(key in result)) return undefined;
+    return result[key] as T;
+  }
+
+  async set<T>(key: string, value: T): Promise<void> {
+    await chrome.storage.local.set({ [key]: value });
+  }
+
+  async remove(key: string): Promise<void> {
+    await chrome.storage.local.remove(key);
+  }
+}
+
+export class AccountStore {
+  constructor(private readonly storage: StorageAdapter) {}
+
+  async getMeta(): Promise<AppMeta> {
+    const stored = await this.storage.get<AppMeta>(META_STORAGE_KEY);
+    return stored ? { ...emptyMeta(), ...stored } : emptyMeta();
+  }
+
+  async saveMeta(meta: AppMeta): Promise<void> {
+    await this.storage.set(META_STORAGE_KEY, meta);
+  }
+
+  async getAccount(handle: string): Promise<AccountState> {
+    const normalized = normalizeHandle(handle);
+    if (!normalized) {
+      throw new Error("Handle inválido");
+    }
+    const stored = await this.storage.get<AccountState>(accountStorageKey(normalized));
+    if (!stored) return emptyAccountState(normalized);
+    return {
+      handle: normalized,
+      lastSyncAt: stored.lastSyncAt ?? null,
+      items: stored.items ?? {},
+    };
+  }
+
+  async saveAccount(state: AccountState): Promise<void> {
+    const normalized = normalizeHandle(state.handle);
+    if (!normalized) {
+      throw new Error("Handle inválido");
+    }
+    await this.storage.set(accountStorageKey(normalized), {
+      ...state,
+      handle: normalized,
+    });
+  }
+
+  async resolveActiveHandle(): Promise<string | null> {
+    const meta = await this.getMeta();
+    return (
+      normalizeHandle(meta.handleOverride) ??
+      normalizeHandle(meta.activeHandle) ??
+      normalizeHandle(meta.lastDetectedHandle)
+    );
+  }
+
+  async setDetectedHandle(handle: string): Promise<AppMeta> {
+    const normalized = normalizeHandle(handle);
+    const meta = await this.getMeta();
+    if (!normalized) return meta;
+    const next: AppMeta = {
+      ...meta,
+      lastDetectedHandle: normalized,
+      activeHandle: meta.handleOverride ? meta.activeHandle : normalized,
+    };
+    if (!meta.handleOverride) {
+      next.activeHandle = normalized;
+    }
+    await this.saveMeta(next);
+    return next;
+  }
+
+  async setHandleOverride(handle: string | null): Promise<AppMeta> {
+    const meta = await this.getMeta();
+    const normalized = handle ? normalizeHandle(handle) : null;
+    if (handle && !normalized) {
+      throw new Error("Handle inválido");
+    }
+    const next: AppMeta = {
+      ...meta,
+      handleOverride: normalized,
+      activeHandle: normalized ?? meta.lastDetectedHandle ?? meta.activeHandle,
+    };
+    await this.saveMeta(next);
+    return next;
+  }
+}
