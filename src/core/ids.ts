@@ -1,13 +1,11 @@
-import { normalizeHandle } from "./handles";
 import type { CapturedItem, ItemType } from "./types";
 
 export function replyItemId(tweetId: string): string {
   return `reply:${tweetId}`;
 }
 
-export function repostItemId(authorHandle: string, tweetId: string): string {
-  const handle = normalizeHandle(authorHandle) ?? authorHandle.toLowerCase();
-  return `repost:${handle}:${tweetId}`;
+export function quoteItemId(tweetId: string): string {
+  return `quote:${tweetId}`;
 }
 
 export function dmItemId(conversationId: string): string {
@@ -18,7 +16,7 @@ export function itemIdFor(
   item: Pick<CapturedItem, "type" | "authorHandle" | "tweetId" | "conversationId">,
 ): string {
   if (item.type === "reply") return replyItemId(item.tweetId);
-  if (item.type === "repost") return repostItemId(item.authorHandle, item.tweetId);
+  if (item.type === "quote") return quoteItemId(item.tweetId);
   return dmItemId(item.conversationId || item.tweetId || item.authorHandle);
 }
 
@@ -29,9 +27,9 @@ export function parseItemId(
   if (reply?.[1]) {
     return { type: "reply", tweetId: reply[1] };
   }
-  const repost = /^repost:([a-z0-9_]{1,15}):(\d+)$/.exec(id);
-  if (repost?.[1] && repost[2]) {
-    return { type: "repost", authorHandle: repost[1], tweetId: repost[2] };
+  const quote = /^quote:(\d+)$/.exec(id);
+  if (quote?.[1]) {
+    return { type: "quote", tweetId: quote[1] };
   }
   const dm = /^dm:(.+)$/.exec(id);
   if (dm?.[1]) {

@@ -1,4 +1,4 @@
-export type ItemType = "reply" | "repost" | "dm";
+export type ItemType = "reply" | "quote" | "dm";
 export type ItemStatus = "pending" | "replied" | "ignored";
 export type TypeFilter = "all" | ItemType;
 export type QueueSort = "oldest" | "newest" | "author";
@@ -139,6 +139,33 @@ export function emptyCaptureResult(
     followingCreator: null,
     ...partial,
   };
+}
+
+export function isLegacyPureRepost(
+  id: string,
+  item: { type?: string | null } | null | undefined,
+): boolean {
+  return item?.type === "repost" || id.startsWith("repost:");
+}
+
+export function dropLegacyPureReposts(
+  items: Record<string, QueueItem>,
+): { items: Record<string, QueueItem>; removed: number } {
+  const next: Record<string, QueueItem> = {};
+  let removed = 0;
+  for (const [id, item] of Object.entries(items)) {
+    const storedType = (item as QueueItem & { type?: string }).type;
+    if (!item || isLegacyPureRepost(id, { type: storedType })) {
+      removed += 1;
+      continue;
+    }
+    if (storedType !== "reply" && storedType !== "quote" && storedType !== "dm") {
+      removed += 1;
+      continue;
+    }
+    next[id] = normalizeQueueItem(item);
+  }
+  return { items: next, removed };
 }
 
 export function normalizeQueueItem(item: QueueItem): QueueItem {

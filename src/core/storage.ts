@@ -7,9 +7,9 @@ import { normalizeHandle } from "./handles";
 import {
   META_STORAGE_KEY,
   accountStorageKey,
+  dropLegacyPureReposts,
   emptyAccountState,
   emptyMeta,
-  normalizeQueueItem,
   type AccountState,
   type AppMeta,
   type QueueItem,
@@ -77,15 +77,16 @@ export class AccountStore {
     }
     const stored = await this.storage.get<AccountState>(accountStorageKey(normalized));
     if (!stored) return emptyAccountState(normalized);
-    const items: Record<string, QueueItem> = {};
-    for (const [id, item] of Object.entries(stored.items ?? {})) {
-      items[id] = normalizeQueueItem(item);
-    }
-    return {
+    const sanitized = dropLegacyPureReposts(stored.items ?? {});
+    const account: AccountState = {
       handle: normalized,
       lastSyncAt: stored.lastSyncAt ?? null,
-      items,
+      items: sanitized.items,
     };
+    if (sanitized.removed > 0) {
+      await this.saveAccount(account);
+    }
+    return account;
   }
 
   async saveAccount(state: AccountState): Promise<void> {
@@ -93,9 +94,11 @@ export class AccountStore {
     if (!normalized) {
       throw new Error("Handle inválido");
     }
+    const sanitized = dropLegacyPureReposts(state.items ?? {});
     await this.storage.set(accountStorageKey(normalized), {
       ...state,
       handle: normalized,
+      items: sanitized.items,
     });
   }
 

@@ -1,5 +1,5 @@
 import { handlesEqual, normalizeHandle } from "./handles";
-import { itemIdFor } from "./ids";
+import { itemIdFor, replyItemId } from "./ids";
 import type {
   AccountState,
   CaptureResult,
@@ -7,7 +7,7 @@ import type {
   OwnerReplySignal,
   QueueItem,
 } from "./types";
-import { DM_MEDIA_FALLBACK } from "./types";
+import { DM_MEDIA_FALLBACK, dropLegacyPureReposts } from "./types";
 
 function isSelfAuthored(authorHandle: string, ownerHandle: string): boolean {
   return handlesEqual(authorHandle, ownerHandle);
@@ -93,7 +93,11 @@ export function ownerReplyResolvesItem(item: QueueItem, reply: OwnerReplySignal)
     return false;
   }
 
-  if (item.type === "reply" && reply.conversationId && reply.conversationId === item.tweetId) {
+  if (
+    (item.type === "reply" || item.type === "quote") &&
+    reply.conversationId &&
+    reply.conversationId === item.tweetId
+  ) {
     return true;
   }
 
@@ -108,7 +112,7 @@ export function ownerReplyResolvesItem(item: QueueItem, reply: OwnerReplySignal)
   }
 
   if (
-    item.type === "repost" &&
+    item.type === "quote" &&
     reply.inReplyToTweetId &&
     reply.inReplyToTweetId === item.tweetId
   ) {
@@ -170,9 +174,12 @@ export function mergeCapture(
     throw new Error("Handle da conta inválido");
   }
 
-  const items: Record<string, QueueItem> = { ...state.items };
+  const items: Record<string, QueueItem> = {
+    ...dropLegacyPureReposts(state.items).items,
+  };
 
   for (const incoming of capture.items) {
+    if ((incoming as { type?: string }).type === "repost") continue;
     if (!incoming.tweetId && incoming.type !== "dm") continue;
     if (incoming.type === "dm" && !(incoming.conversationId || incoming.tweetId)) continue;
     if (isSelfAuthored(incoming.authorHandle, owner)) continue;
@@ -186,6 +193,18 @@ export function mergeCapture(
       unreadCount: incoming.unreadCount ?? (incoming.type === "dm" ? 1 : null),
     };
     const id = itemIdFor(normalizedIncoming);
+    if (normalizedIncoming.type === "quote") {
+      const legacyReplyId = replyItemId(normalizedIncoming.tweetId);
+      const legacyReply = items[legacyReplyId];
+      if (legacyReply && !items[id]) {
+        items[id] = {
+          ...legacyReply,
+          id,
+          type: "quote",
+        };
+      }
+      delete items[legacyReplyId];
+    }
     const existing = items[id];
     items[id] = existing
       ? mergeExisting(existing, normalizedIncoming, nowIso)

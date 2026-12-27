@@ -36,6 +36,22 @@ export function replyItem(overrides: Partial<CapturedItem> = {}): CapturedItem {
   };
 }
 
+export function quoteItem(overrides: Partial<CapturedItem> = {}): CapturedItem {
+  return {
+    type: "quote",
+    authorHandle: "lia_quote",
+    authorName: "Lia Quote",
+    excerpt: "Esse fio resume bem a triagem local.",
+    tweetId: "1900000000000000003",
+    conversationId: "1900000000000000100",
+    inReplyToTweetId: "1900000000000000100",
+    url: "https://x.com/lia_quote/status/1900000000000000003",
+    createdAt: "2026-12-22T11:00:00.000Z",
+    unreadCount: null,
+    ...overrides,
+  };
+}
+
 export function dmItem(overrides: Partial<CapturedItem> = {}): CapturedItem {
   return {
     type: "dm",

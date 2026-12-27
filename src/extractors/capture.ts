@@ -47,21 +47,23 @@ function toCapturedReply(tweet: ParsedTweet, conversationId: string | null): Cap
   };
 }
 
-function toCapturedRepost(tweet: ParsedTweet): CapturedItem | null {
-  const authorHandle = tweet.reposterHandle;
-  if (!authorHandle) return null;
+function toCapturedQuote(tweet: ParsedTweet): CapturedItem {
   return {
-    type: "repost",
-    authorHandle,
-    authorName: tweet.reposterName || authorHandle,
+    type: "quote",
+    authorHandle: tweet.authorHandle,
+    authorName: tweet.authorName,
     excerpt: tweet.excerpt,
     tweetId: tweet.tweetId,
-    conversationId: tweet.tweetId,
-    inReplyToTweetId: null,
+    conversationId: tweet.quotedTweetId,
+    inReplyToTweetId: tweet.quotedTweetId,
     url: tweet.url,
     createdAt: tweet.createdAt,
     unreadCount: null,
   };
+}
+
+function hasCommentary(excerpt: string): boolean {
+  return excerpt.trim().length > 0;
 }
 
 function isDirectedAtOwner(
@@ -72,8 +74,19 @@ function isDirectedAtOwner(
   if (!ownerHandle) return false;
   if (handlesEqual(tweet.authorHandle, ownerHandle)) return false;
   if (tweet.inReplyToHandle && handlesEqual(tweet.inReplyToHandle, ownerHandle)) return true;
-  if (tweet.quotedHandle && handlesEqual(tweet.quotedHandle, ownerHandle)) return true;
   return tweetMentionsHandle(article, tweet, ownerHandle);
+}
+
+function shouldCaptureQuote(
+  tweet: ParsedTweet,
+  ownerHandle: string | null,
+): boolean {
+  if (!ownerHandle) return false;
+  if (tweet.isRepost) return false;
+  if (handlesEqual(tweet.authorHandle, ownerHandle)) return false;
+  if (!tweet.quotedHandle || !handlesEqual(tweet.quotedHandle, ownerHandle)) return false;
+  if (tweet.inReplyToHandle && handlesEqual(tweet.inReplyToHandle, ownerHandle)) return false;
+  return hasCommentary(tweet.excerpt);
 }
 
 function shouldCaptureReply(
@@ -199,43 +212,6 @@ function notificationCreatedAt(cell: Element, tweetId: string): string {
   return resolveCreatedAt(cell.querySelector("time")?.getAttribute("datetime"), tweetId);
 }
 
-function extractRepostNotifications(
-  doc: Document,
-  ownerHandle: string | null,
-): CapturedItem[] {
-  const items: CapturedItem[] = [];
-
-  for (const cell of notificationCells(doc)) {
-    if (cell.querySelector('article[data-testid="tweet"]') || isTweetLikeArticle(cell)) continue;
-    const label = textOf(cell);
-    if (!REPOST_NOTIFICATION.test(label)) continue;
-    if (NEW_POST_NOTIFICATION.test(label)) continue;
-    if (!ownerHandle) continue;
-    if (!YOUR_POST_NOTIFICATION.test(label) && !statusTargetsOwner(cell, ownerHandle)) continue;
-
-    const actor = actorFromNotificationCell(cell);
-    const status = statusFromNotificationCell(cell, ownerHandle);
-    if (!actor || !status) continue;
-    if (handlesEqual(actor.handle, ownerHandle)) continue;
-    if (!handlesEqual(status.handle, ownerHandle)) continue;
-
-    items.push({
-      type: "repost",
-      authorHandle: actor.handle,
-      authorName: actor.name,
-      excerpt: label,
-      tweetId: status.tweetId,
-      conversationId: status.tweetId,
-      inReplyToTweetId: null,
-      url: statusUrl(status.handle ?? ownerHandle ?? "i", status.tweetId),
-      createdAt: notificationCreatedAt(cell, status.tweetId),
-      unreadCount: null,
-    });
-  }
-
-  return items;
-}
-
 function extractReplyNotifications(
   doc: Document,
   ownerHandle: string | null,
@@ -316,7 +292,7 @@ function extractDirectedNotifications(
     if (ownerHandle && handlesEqual(actor.handle, ownerHandle)) continue;
 
     items.push({
-      type: "reply",
+      type: kind === "quote" ? "quote" : "reply",
       authorHandle: actor.handle,
       authorName: actor.name,
       excerpt: label,
@@ -413,15 +389,13 @@ export function captureFromDocument(
   if (page.kind !== "messages") {
     for (const { article, tweet } of parsedTweets) {
       if (!tweet) continue;
-      if (tweet.isRepost) {
-        if (!ownerHandle || !handlesEqual(tweet.authorHandle, ownerHandle)) continue;
-        const repost = toCapturedRepost(tweet);
-        if (!repost) continue;
-        if (handlesEqual(repost.authorHandle, ownerHandle)) continue;
-        const key = `repost:${repost.authorHandle}:${repost.tweetId}`;
+      if (tweet.isRepost) continue;
+
+      if (shouldCaptureQuote(tweet, ownerHandle)) {
+        const key = `quote:${tweet.tweetId}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        items.push(repost);
+        items.push(toCapturedQuote(tweet));
         continue;
       }
 
@@ -446,14 +420,8 @@ export function captureFromDocument(
         items.push(extra);
       }
       for (const extra of extractDirectedNotifications(doc, ownerHandle, "quote")) {
-        const key = `reply:${extra.tweetId}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        items.push(extra);
-      }
-      for (const extra of extractRepostNotifications(doc, ownerHandle)) {
-        const key = `repost:${extra.authorHandle}:${extra.tweetId}`;
-        if (seen.has(key)) continue;
+        const key = `quote:${extra.tweetId}`;
+        if (seen.has(key) || seen.has(`reply:${extra.tweetId}`)) continue;
         seen.add(key);
         items.push(extra);
       }

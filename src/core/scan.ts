@@ -31,7 +31,7 @@ export const SCAN_STAGE_COPY: Record<RetroScanStage, { index: string; descriptio
 };
 
 export const CHAT_LOCK_NOTICE =
-  "X Chat pediu um PIN ou está indisponível. Replies e reposts foram sincronizados.";
+  "X Chat pediu um PIN ou está indisponível. Replies e citações foram sincronizados.";
 
 export const SCAN_CANCELLED_NOTICE = "Varredura cancelada. Os itens já capturados foram mantidos.";
 
