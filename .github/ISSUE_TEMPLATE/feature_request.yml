@@ -1,0 +1,39 @@
+name: Feature request
+description: Suggest an improvement to Engage
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Engage is a local, read-only triage tool. Requests for auto-reply, auto-post, auto-DM, auto-like/repost, telemetry, or credential/cookie/token collection will not be accepted.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is missing or hard to do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Constraints
+      options:
+        - label: This request keeps capture and triage 100% local, with no X API calls and no external servers.
+          required: true
+        - label: This request does not add automated posting, replying, DMing, liking, or reposting.
+          required: true
+        - label: This request does not collect cookies, tokens, passwords, or other credentials.
+          required: true

@@ -74,3 +74,9 @@ Se o @ logado não for detectado, informe o handle no painel e salve.
 - `src/background/` — service worker, varredura e badge
 - `src/sidepanel/` — painel lateral em pt-BR
 - `tests/` — Vitest e fixtures HTML realistas
+
+## Segurança, privacidade e licença
+
+- Modelo de segurança, privacidade e divulgação responsável: [SECURITY.md](SECURITY.md)
+- Como contribuir: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Licença MIT: [LICENSE](LICENSE)
