@@ -35,4 +35,6 @@ export interface SyncResponse {
 
 export interface ScrollPageResponse {
   atBottom: boolean;
+  scrolled: boolean;
+  scrollY: number;
 }

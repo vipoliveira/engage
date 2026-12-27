@@ -4,24 +4,41 @@ import { mergeCapture } from "../src/core/triage";
 import {
   CHAT_LOCK_NOTICE,
   SCAN_CANCELLED_NOTICE,
+  SCAN_LOOKBACK_MS,
+  SCAN_MAX_SCROLLS,
+  SCAN_MAX_THREADS,
   abortableSleep,
   runRetroactiveScan,
   scanProgressPercent,
+  scanScrollStageFraction,
   scanStageLabel,
   type ScanDriver,
+  type ScanProgress,
+  type ScanScrollResult,
 } from "../src/core/scan";
 import { captureResult, dmItem, replyItem } from "./helpers";
 import type { CaptureResult } from "../src/core/types";
 
 function createDriver(options: {
-  captures: Record<string, CaptureResult>;
+  captures: Record<string, CaptureResult> | ((url: string, captureIndex: number) => CaptureResult);
   ownerHandle?: string;
   abortAfterUrl?: string;
   controller?: AbortController;
-}): { driver: ScanDriver; visited: string[]; applied: CaptureResult[]; delays: number[] } {
+  scroll?: (url: string, scrollIndex: number) => ScanScrollResult;
+}): {
+  driver: ScanDriver;
+  visited: string[];
+  applied: CaptureResult[];
+  delays: number[];
+  progress: ScanProgress[];
+  scrollsByUrl: Record<string, number>;
+} {
   const visited: string[] = [];
   const applied: CaptureResult[] = [];
   const delays: number[] = [];
+  const progress: ScanProgress[] = [];
+  const scrollsByUrl: Record<string, number> = {};
+  const capturesByUrl: Record<string, number> = {};
   let currentUrl = "https://x.com/home";
 
   const driver: ScanDriver = {
@@ -45,21 +62,31 @@ function createDriver(options: {
     },
     async capture(_tabId, signal) {
       if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+      const captureIndex = capturesByUrl[currentUrl] ?? 0;
+      capturesByUrl[currentUrl] = captureIndex + 1;
+      if (typeof options.captures === "function") {
+        return options.captures(currentUrl, captureIndex);
+      }
       return options.captures[currentUrl] ?? captureResult({ pageUrl: currentUrl, items: [] });
     },
     async scroll() {
-      return { atBottom: true };
+      const scrollIndex = scrollsByUrl[currentUrl] ?? 0;
+      scrollsByUrl[currentUrl] = scrollIndex + 1;
+      if (options.scroll) return options.scroll(currentUrl, scrollIndex);
+      return { atBottom: true, scrolled: false, scrollY: 0 };
     },
     async applyCapture(capture) {
       applied.push(capture);
     },
-    async reportProgress() {},
+    async reportProgress(next) {
+      progress.push(next);
+    },
     async getOwnerHandle() {
       return options.ownerHandle ?? "vipoliveiraxyz";
     },
   };
 
-  return { driver, visited, applied, delays };
+  return { driver, visited, applied, delays, progress, scrollsByUrl };
 }
 
 describe("retroactive scan orchestration", () => {
@@ -231,5 +258,190 @@ describe("staged scan labels", () => {
     expect(scanProgressPercent(1, 0)).toBe(0);
     expect(scanProgressPercent(2, 0)).toBe(33);
     expect(scanProgressPercent(3, 1)).toBe(100);
+    expect(scanScrollStageFraction(0, 25)).toBeCloseTo(0.1);
+    expect(scanScrollStageFraction(25, 25)).toBeCloseTo(0.95);
+  });
+});
+
+describe("scan depth limits", () => {
+  it("uses a 14-day lookback, deeper surface scrolls, and a higher thread cap", () => {
+    expect(SCAN_LOOKBACK_MS).toBe(14 * 24 * 60 * 60 * 1000);
+    expect(SCAN_MAX_SCROLLS).toEqual({
+      notifications: 25,
+      profile: 18,
+      thread: 12,
+      messages: 18,
+    });
+    expect(SCAN_MAX_THREADS).toBe(15);
+  });
+
+  it("keeps profile posts from the last 14 days and visits at most 15 threads", async () => {
+    const recentPosts = Array.from({ length: 16 }, (_, index) => ({
+      tweetId: `19000000000000003${String(index).padStart(2, "0")}`,
+      url: `https://x.com/vipoliveiraxyz/status/19000000000000003${String(index).padStart(2, "0")}`,
+      createdAt: "2026-12-22T10:00:00.000Z",
+    }));
+    const tenDayPost = {
+      tweetId: "1900000000000000888",
+      url: "https://x.com/vipoliveiraxyz/status/1900000000000000888",
+      createdAt: "2026-12-17T10:00:00.000Z",
+    };
+    const stalePost = {
+      tweetId: "1900000000000000999",
+      url: "https://x.com/vipoliveiraxyz/status/1900000000000000999",
+      createdAt: "2026-12-10T10:00:00.000Z",
+    };
+    const posts = [...recentPosts, tenDayPost, stalePost];
+
+    const captures: Record<string, CaptureResult> = {
+      "https://x.com/notifications": captureResult({
+        pageUrl: "https://x.com/notifications",
+        items: [replyItem()],
+      }),
+      "https://x.com/vipoliveiraxyz": captureResult({
+        pageUrl: "https://x.com/vipoliveiraxyz",
+        items: [],
+        profilePosts: posts,
+      }),
+      "https://x.com/messages": captureResult({
+        pageUrl: "https://x.com/messages",
+        items: [],
+      }),
+    };
+    for (const post of posts) {
+      captures[post.url] = captureResult({ pageUrl: post.url, items: [] });
+    }
+
+    const { driver, visited } = createDriver({ captures });
+    await runRetroactiveScan(driver, new AbortController().signal);
+
+    const threadVisits = visited.filter((url) => url.includes("/status/"));
+    expect(threadVisits).toHaveLength(15);
+    expect(visited).not.toContain(stalePost.url);
+    expect(visited).not.toContain(tenDayPost.url);
+  });
+
+  it("still visits a 10-day-old profile thread that the previous 7-day lookback skipped", async () => {
+    const tenDayPost = {
+      tweetId: "1900000000000000888",
+      url: "https://x.com/vipoliveiraxyz/status/1900000000000000888",
+      createdAt: "2026-12-17T10:00:00.000Z",
+    };
+    const { driver, visited } = createDriver({
+      captures: {
+        "https://x.com/notifications": captureResult({
+          pageUrl: "https://x.com/notifications",
+          items: [replyItem()],
+        }),
+        "https://x.com/vipoliveiraxyz": captureResult({
+          pageUrl: "https://x.com/vipoliveiraxyz",
+          items: [],
+          profilePosts: [tenDayPost],
+        }),
+        [tenDayPost.url]: captureResult({ pageUrl: tenDayPost.url, items: [] }),
+        "https://x.com/messages": captureResult({
+          pageUrl: "https://x.com/messages",
+          items: [],
+        }),
+      },
+    });
+
+    await runRetroactiveScan(driver, new AbortController().signal);
+    expect(visited).toContain(tenDayPost.url);
+  });
+});
+
+describe("scan scroll progress and lazy-load tolerance", () => {
+  const baseCaptures = {
+    "https://x.com/notifications": captureResult({
+      pageUrl: "https://x.com/notifications",
+      items: [replyItem()],
+    }),
+    "https://x.com/vipoliveiraxyz": captureResult({
+      pageUrl: "https://x.com/vipoliveiraxyz",
+      items: [],
+      profilePosts: [],
+    }),
+    "https://x.com/messages": captureResult({
+      pageUrl: "https://x.com/messages",
+      items: [dmItem()],
+    }),
+  };
+
+  it("emits incremental stage progress while scrolling notifications and messages", async () => {
+    const { driver, progress } = createDriver({
+      captures: baseCaptures,
+      scroll: (_url, scrollIndex) => ({
+        atBottom: false,
+        scrolled: true,
+        scrollY: (scrollIndex + 1) * 800,
+      }),
+    });
+
+    await runRetroactiveScan(driver, new AbortController().signal);
+
+    const stage1 = progress.filter((entry) => entry.stage === 1).map((entry) => entry.percent);
+    const stage2 = progress.filter((entry) => entry.stage === 2).map((entry) => entry.percent);
+    const stage3 = progress.filter((entry) => entry.stage === 3).map((entry) => entry.percent);
+
+    expect(stage1[0]).toBe(scanProgressPercent(1, 0.05));
+    expect(stage1.at(-1)).toBe(scanProgressPercent(1, 1));
+    expect(stage1.some((percent) => percent > scanProgressPercent(1, 0.05) && percent < scanProgressPercent(1, 1))).toBe(
+      true,
+    );
+    expect(stage1).toEqual([...stage1].sort((left, right) => left - right));
+
+    expect(stage3[0]).toBe(scanProgressPercent(3, 0.05));
+    expect(stage3.at(-1)).toBe(scanProgressPercent(3, 1));
+    expect(stage3.some((percent) => percent > scanProgressPercent(3, 0.05) && percent < scanProgressPercent(3, 1))).toBe(
+      true,
+    );
+    expect(stage3).toEqual([...stage3].sort((left, right) => left - right));
+
+    expect(stage2[0]).toBe(scanProgressPercent(2, 0.05));
+    expect(stage2.at(-1)).toBe(scanProgressPercent(2, 1));
+  });
+
+  it("keeps scrolling after a single atBottom tick when the next tick advances", async () => {
+    const { driver, scrollsByUrl } = createDriver({
+      captures: (url, captureIndex) => {
+        if (url === "https://x.com/notifications" && captureIndex >= 2) {
+          return captureResult({
+            pageUrl: url,
+            items: [
+              replyItem(),
+              replyItem({
+                tweetId: "1900000000000000009",
+                url: "https://x.com/marina_leitora/status/1900000000000000009",
+              }),
+            ],
+          });
+        }
+        return baseCaptures[url as keyof typeof baseCaptures] ?? captureResult({ pageUrl: url, items: [] });
+      },
+      scroll: (url, scrollIndex) => {
+        if (url !== "https://x.com/notifications") {
+          return { atBottom: true, scrolled: false, scrollY: 0 };
+        }
+        if (scrollIndex === 0) return { atBottom: true, scrolled: false, scrollY: 0 };
+        if (scrollIndex === 1) return { atBottom: false, scrolled: true, scrollY: 800 };
+        return { atBottom: true, scrolled: false, scrollY: 800 };
+      },
+    });
+
+    await runRetroactiveScan(driver, new AbortController().signal);
+    expect(scrollsByUrl["https://x.com/notifications"]).toBe(4);
+  });
+
+  it("stops a surface after two consecutive scrolls without advancement", async () => {
+    const { driver, scrollsByUrl } = createDriver({
+      captures: baseCaptures,
+      scroll: () => ({ atBottom: false, scrolled: false, scrollY: 0 }),
+    });
+
+    await runRetroactiveScan(driver, new AbortController().signal);
+    expect(scrollsByUrl["https://x.com/notifications"]).toBe(2);
+    expect(scrollsByUrl["https://x.com/messages"]).toBe(2);
+    expect(scrollsByUrl["https://x.com/notifications"]).toBeLessThan(SCAN_MAX_SCROLLS.notifications);
   });
 });

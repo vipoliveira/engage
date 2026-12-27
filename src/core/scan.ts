@@ -4,16 +4,18 @@ import { messagesUrl, notificationsUrl, profileUrl } from "../shared/urls";
 
 export type RetroScanStage = 1 | 2 | 3;
 
-export const SCAN_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+export const SCAN_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 
 export const SCAN_MAX_SCROLLS = {
-  notifications: 8,
-  profile: 6,
-  thread: 4,
-  messages: 6,
+  notifications: 25,
+  profile: 18,
+  thread: 12,
+  messages: 18,
 } as const;
 
-export const SCAN_MAX_THREADS = 8;
+export const SCAN_MAX_THREADS = 15;
+
+export const SCAN_NO_ADVANCE_LIMIT = 2;
 
 export const SCAN_DELAYS = {
   afterNavigateMs: [900, 1600] as const,
@@ -44,6 +46,15 @@ export interface ScanProgress {
 
 export interface ScanScrollResult {
   atBottom: boolean;
+  scrolled: boolean;
+  scrollY: number;
+}
+
+export interface SurfaceAdvanceSnapshot {
+  scrollY: number;
+  itemCount: number;
+  itemKeys: string;
+  oldestVisibleAt: string | null;
 }
 
 export interface ScanDriver {
@@ -77,6 +88,48 @@ export function scanProgressPercent(stage: RetroScanStage, stageFraction: number
   const clamped = Math.min(1, Math.max(0, stageFraction));
   const start = (stage - 1) / 3;
   return Math.round((start + clamped / 3) * 100);
+}
+
+export function scanScrollStageFraction(step: number, maxScrolls: number): number {
+  const start = 0.1;
+  const end = 0.95;
+  if (maxScrolls <= 0) return end;
+  const clampedStep = Math.min(Math.max(step, 0), maxScrolls);
+  return start + ((end - start) * clampedStep) / maxScrolls;
+}
+
+export function snapshotSurface(capture: CaptureResult | null, scrollY: number): SurfaceAdvanceSnapshot {
+  const items = capture?.items ?? [];
+  const posts = capture?.profilePosts ?? [];
+  const itemKeys = [
+    ...items.map((item) => `${item.type}:${item.tweetId}`),
+    ...posts.map((post) => `post:${post.tweetId}`),
+  ]
+    .sort()
+    .join("|");
+  return {
+    scrollY,
+    itemCount: items.length + posts.length,
+    itemKeys,
+    oldestVisibleAt: capture?.oldestVisibleAt ?? null,
+  };
+}
+
+export function surfaceAdvanced(
+  previous: SurfaceAdvanceSnapshot,
+  next: SurfaceAdvanceSnapshot,
+  scroll: ScanScrollResult,
+): boolean {
+  if (scroll.scrolled || next.scrollY > previous.scrollY + 1) return true;
+  if (next.itemCount > previous.itemCount) return true;
+  if (next.itemKeys !== previous.itemKeys) return true;
+  if (next.oldestVisibleAt && previous.oldestVisibleAt) {
+    const nextTs = Date.parse(next.oldestVisibleAt);
+    const prevTs = Date.parse(previous.oldestVisibleAt);
+    if (!Number.isNaN(nextTs) && !Number.isNaN(prevTs) && nextTs < prevTs) return true;
+  }
+  if (!previous.oldestVisibleAt && next.oldestVisibleAt) return true;
+  return false;
 }
 
 export function humanDelayMs(range: readonly [number, number], random: () => number): number {
@@ -165,32 +218,46 @@ async function scanSurface(input: {
   signal: AbortSignal;
   captures: CaptureResult[];
   onCapture?: (capture: CaptureResult) => void;
+  onProgress?: (fraction: number) => Promise<void>;
 }): Promise<CaptureResult | null> {
-  const { driver, tabId, url, maxScrolls, signal, captures, onCapture } = input;
+  const { driver, tabId, url, maxScrolls, signal, captures, onCapture, onProgress } = input;
   await driver.navigate(tabId, url, signal);
   await pacedDelay(driver, SCAN_DELAYS.afterNavigateMs, signal);
 
   let last: CaptureResult | null = null;
-  for (let step = 0; step <= maxScrolls; step += 1) {
+  let consecutiveNoAdvance = 0;
+  let previous = snapshotSurface(null, 0);
+
+  const ingest = (capture: CaptureResult | null): boolean => {
+    if (!capture) return false;
+    last = capture;
+    onCapture?.(capture);
+    return capture.chatLocked || isOlderThanLookback(capture.oldestVisibleAt, driver.now());
+  };
+
+  throwIfAborted(signal);
+  const initial = await captureAndApply(driver, tabId, signal, captures);
+  if (ingest(initial)) return last;
+  previous = snapshotSurface(initial, 0);
+  await onProgress?.(scanScrollStageFraction(0, maxScrolls));
+
+  for (let step = 1; step <= maxScrolls; step += 1) {
     throwIfAborted(signal);
-    const capture = await captureAndApply(driver, tabId, signal, captures);
-    if (capture) {
-      last = capture;
-      onCapture?.(capture);
-      if (capture.chatLocked) return capture;
-      if (isOlderThanLookback(capture.oldestVisibleAt, driver.now())) break;
-    }
-    if (step === maxScrolls) break;
     const scrolled = await driver.scroll(tabId, signal);
     await pacedDelay(driver, SCAN_DELAYS.afterScrollMs, signal);
-    if (scrolled.atBottom) {
-      const tail = await captureAndApply(driver, tabId, signal, captures);
-      if (tail) {
-        last = tail;
-        onCapture?.(tail);
-      }
-      break;
+    const capture = await captureAndApply(driver, tabId, signal, captures);
+    const shouldStopSurface = ingest(capture);
+    await onProgress?.(scanScrollStageFraction(step, maxScrolls));
+    if (shouldStopSurface) break;
+
+    const next = snapshotSurface(capture, scrolled.scrollY);
+    if (surfaceAdvanced(previous, next, scrolled)) {
+      consecutiveNoAdvance = 0;
+    } else {
+      consecutiveNoAdvance += 1;
+      if (consecutiveNoAdvance >= SCAN_NO_ADVANCE_LIMIT) break;
     }
+    previous = next;
   }
   return last;
 }
@@ -233,6 +300,7 @@ export async function runRetroactiveScan(
       onCapture: (capture) => {
         if (isUsableCapture(capture)) readNotifications = true;
       },
+      onProgress: (fraction) => report(1, fraction),
     });
     await report(1, 1);
 
@@ -281,6 +349,7 @@ export async function runRetroactiveScan(
       maxScrolls: SCAN_MAX_SCROLLS.messages,
       signal,
       captures,
+      onProgress: (fraction) => report(3, fraction),
     });
     if (dmCapture?.chatLocked || captures.some((capture) => capture.chatLocked)) {
       chatLocked = true;

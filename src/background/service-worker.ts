@@ -152,9 +152,9 @@ async function scrollTab(tabId: number): Promise<ScrollPageResponse> {
   try {
     await injectContentScript(tabId);
   } catch {
-    return { atBottom: true };
+    return { atBottom: true, scrolled: false, scrollY: 0 };
   }
-  return (await send()) ?? { atBottom: true };
+  return (await send()) ?? { atBottom: true, scrolled: false, scrollY: 0 };
 }
 
 function createChromeScanDriver(): ScanDriver {
