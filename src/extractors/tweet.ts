@@ -31,27 +31,19 @@ const REPLY_TARGET_LINE = /^(replying to|em resposta a|respondendo a)\b/i;
 const REPLY_TARGET_INLINE =
   /(?:replying to|em resposta a|respondendo a)\s+@([A-Za-z0-9_]{1,15})/i;
 
-function isQuoteCard(element: Element): boolean {
+function isQuoteCard(article: Element, element: Element): boolean {
   if (element.getAttribute("data-testid") === "quoteTweet") return true;
-  if (element.getAttribute("role") !== "link") return false;
-  if (
-    element.matches("a[href*='/status/']") &&
-    !element.querySelector('[data-testid="User-Name"], [data-testid="tweetText"], article')
-  ) {
-    return false;
-  }
-  return Boolean(
-    element.querySelector('[data-testid="User-Name"]') ||
-      element.querySelector('[data-testid="tweetText"]') ||
-      element.querySelector("article"),
-  );
+  if (element !== article && element.matches('article[data-testid="tweet"]')) return true;
+  if (!element.matches('div[role="link"]')) return false;
+  if (!element.querySelector('[data-testid="User-Name"]')) return false;
+  return queryAll(article, '[data-testid="User-Name"]').some((userName) => !element.contains(userName));
 }
 
 export function isInsideNestedQuote(article: Element, node: Element): boolean {
   let current: Element | null = node;
   while (current && current !== article) {
     if (current !== node && current.matches('article[data-testid="tweet"]')) return true;
-    if (isQuoteCard(current)) return true;
+    if (isQuoteCard(article, current)) return true;
     current = current.parentElement;
   }
   return false;
@@ -62,7 +54,7 @@ function outerMatches(article: Element, selector: string): Element[] {
 }
 
 function outerQuery(article: Element, selector: string): Element | null {
-  return outerMatches(article, selector)[0] ?? null;
+  return outerMatches(article, selector)[0] ?? article.querySelector(selector);
 }
 
 function parseUserName(article: Element): { handle: string | null; name: string } {

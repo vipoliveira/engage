@@ -8,6 +8,7 @@ import { mergeCapture } from "../src/core/triage";
 import { captureFromDocument } from "../src/extractors/capture";
 import { detectLoggedInHandle } from "../src/extractors/handle";
 import { parseXPage } from "../src/extractors/page";
+import { parseTweetArticle } from "../src/extractors/tweet";
 import { mentionsUrl, notificationsUrl } from "../src/shared/urls";
 import { loadFixture } from "./helpers";
 
@@ -129,6 +130,35 @@ describe("DOM extraction", () => {
 
     const again = mergeCapture(state, result, "2026-12-27T12:05:00.000Z");
     expect(again.items["reply:1900000000000000401"]?.status).toBe("pending");
+  });
+
+  it("parses a tweet whose full content is wrapped in div[role=link] and still ignores a nested quote card", () => {
+    const doc = loadFixture("role-link-wrapped-tweet.html");
+    const article = doc.querySelector('article[data-testid="tweet"]');
+    expect(article).not.toBeNull();
+    expect(article?.querySelector(':scope > div[role="link"]')).not.toBeNull();
+
+    const parsed = parseTweetArticle(article!, null);
+    expect(parsed).toEqual(
+      expect.objectContaining({
+        authorHandle: "marina_leitora",
+        authorName: "Marina Leitora",
+        tweetId: "1900000000000000801",
+        url: "https://x.com/marina_leitora/status/1900000000000000801",
+        excerpt: "O tweet inteiro está dentro de um wrapper role=link.",
+        createdAt: "2026-12-27T09:00:00.000Z",
+      }),
+    );
+    expect(parsed?.authorHandle).not.toBe("arquivo_antigo");
+    expect(parsed?.excerpt).not.toContain("Card citado");
+
+    const result = captureFromDocument(
+      doc,
+      "https://x.com/notifications/mentions",
+      "2026-12-27T12:00:00.000Z",
+    );
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]?.tweetId).toBe("1900000000000000801");
   });
 
   it("extracts the outer tweet author and status link when a quote card is nested", () => {

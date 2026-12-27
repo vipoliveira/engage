@@ -312,6 +312,8 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendRe
     }
   };
 
-  void handle().then(sendResponse);
+  void handle()
+    .then(sendResponse)
+    .catch((err) => sendResponse({ ok: false, error: err instanceof Error ? err.message : "Erro interno" }));
   return true;
 });
