@@ -1,6 +1,6 @@
 import { isUsableCapture } from "./capture-guard";
 import type { CaptureResult, ProfilePost } from "./types";
-import { messagesUrl, notificationsUrl, profileUrl } from "../shared/urls";
+import { mentionsUrl, messagesUrl, notificationsUrl, profileUrl } from "../shared/urls";
 
 export type RetroScanStage = 1 | 2 | 3;
 
@@ -55,6 +55,7 @@ export interface SurfaceAdvanceSnapshot {
   itemCount: number;
   itemKeys: string;
   oldestVisibleAt: string | null;
+  newestVisibleAt: string | null;
 }
 
 export interface ScanDriver {
@@ -112,6 +113,7 @@ export function snapshotSurface(capture: CaptureResult | null, scrollY: number):
     itemCount: items.length + posts.length,
     itemKeys,
     oldestVisibleAt: capture?.oldestVisibleAt ?? null,
+    newestVisibleAt: capture?.newestVisibleAt ?? null,
   };
 }
 
@@ -129,6 +131,25 @@ export function surfaceAdvanced(
     if (!Number.isNaN(nextTs) && !Number.isNaN(prevTs) && nextTs < prevTs) return true;
   }
   if (!previous.oldestVisibleAt && next.oldestVisibleAt) return true;
+  if (next.newestVisibleAt && previous.newestVisibleAt) {
+    const nextTs = Date.parse(next.newestVisibleAt);
+    const prevTs = Date.parse(previous.newestVisibleAt);
+    if (!Number.isNaN(nextTs) && !Number.isNaN(prevTs) && nextTs > prevTs) return true;
+  }
+  return false;
+}
+
+export function chronologicalLookbackReached(
+  capture: CaptureResult | null,
+  nowMs: number,
+  lookbackMs = SCAN_LOOKBACK_MS,
+): boolean {
+  if (!capture) return false;
+  // Stop only when every newly captured chronological item is outside the window.
+  // A single pinned or quoted timestamp must never halt the surface by itself.
+  if (capture.newestVisibleAt) {
+    return isOlderThanLookback(capture.newestVisibleAt, nowMs, lookbackMs);
+  }
   return false;
 }
 
@@ -232,7 +253,7 @@ async function scanSurface(input: {
     if (!capture) return false;
     last = capture;
     onCapture?.(capture);
-    return capture.chatLocked || isOlderThanLookback(capture.oldestVisibleAt, driver.now());
+    return capture.chatLocked || chronologicalLookbackReached(capture, driver.now());
   };
 
   throwIfAborted(signal);
@@ -293,6 +314,19 @@ export async function runRetroactiveScan(
     await scanSurface({
       driver,
       tabId: tab.tabId,
+      url: mentionsUrl(),
+      maxScrolls: SCAN_MAX_SCROLLS.notifications,
+      signal,
+      captures,
+      onCapture: (capture) => {
+        if (isUsableCapture(capture)) readNotifications = true;
+      },
+      onProgress: (fraction) => report(1, 0.05 + fraction * 0.45),
+    });
+    throwIfAborted(signal);
+    await scanSurface({
+      driver,
+      tabId: tab.tabId,
       url: notificationsUrl(),
       maxScrolls: SCAN_MAX_SCROLLS.notifications,
       signal,
@@ -300,7 +334,7 @@ export async function runRetroactiveScan(
       onCapture: (capture) => {
         if (isUsableCapture(capture)) readNotifications = true;
       },
-      onProgress: (fraction) => report(1, fraction),
+      onProgress: (fraction) => report(1, 0.5 + fraction * 0.45),
     });
     await report(1, 1);
 

@@ -14,6 +14,15 @@ export function notificationsUrl(): string {
   return "https://x.com/notifications";
 }
 
+export function mentionsUrl(): string {
+  return "https://x.com/notifications/mentions";
+}
+
+export function isNotificationsPath(pathname: string): boolean {
+  const parts = pathname.split("/").filter(Boolean);
+  return parts[0] === "notifications";
+}
+
 export function profileUrl(handle: string): string {
   return `https://x.com/${handle}`;
 }

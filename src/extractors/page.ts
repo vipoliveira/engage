@@ -1,4 +1,5 @@
 import { isReservedPathSegment, normalizeHandle } from "../core/handles";
+import { isNotificationsPath } from "../shared/urls";
 
 export type XPageKind =
   | "notifications"
@@ -27,10 +28,10 @@ export function parseXPage(pageUrl: string): ParsedXPage {
     const url = new URL(pageUrl);
     const parts = url.pathname.split("/").filter(Boolean);
 
-    if (parts[0] === "notifications" && parts[1] === "mentions") {
+    if (isNotificationsPath(url.pathname) && parts[1] === "mentions") {
       return { kind: "mentions", handle: null, statusId: null, conversationId: null };
     }
-    if (parts[0] === "notifications") {
+    if (isNotificationsPath(url.pathname)) {
       return { kind: "notifications", handle: null, statusId: null, conversationId: null };
     }
     if (parts[0] === "messages") {

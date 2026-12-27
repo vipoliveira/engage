@@ -10,6 +10,9 @@ import { collectTweetArticles, parseTweetArticle, type ParsedTweet } from "./twe
 const REPOST_NOTIFICATION =
   /\b(reposted|repostou|repostaram)\b/i;
 
+const REPLY_NOTIFICATION =
+  /\b(replied|respondeu|respondendo|commented|comentou)\b/i;
+
 function toCapturedReply(tweet: ParsedTweet, conversationId: string | null): CapturedItem {
   return {
     type: "reply",
@@ -96,37 +99,97 @@ function collectOwnerReplies(
     }));
 }
 
+function notificationCells(doc: Document): Element[] {
+  return queryAll(doc, '[data-testid="cellInnerDiv"], article[data-testid="notification"], [data-testid="notification"]');
+}
+
+function actorFromNotificationCell(cell: Element): { handle: string; name: string; link: Element } | null {
+  for (const link of queryAll(cell, 'a[href^="/"]')) {
+    const href = link.getAttribute("href") ?? "";
+    if (/\/status\//.test(href)) continue;
+    const handle = normalizeHandle(href.split("/").filter(Boolean)[0]);
+    if (!handle) continue;
+    return { handle, name: textOf(link) || handle, link };
+  }
+  return null;
+}
+
+function statusFromNotificationCell(
+  cell: Element,
+  preferredHandle: string | null,
+): { handle: string; tweetId: string } | null {
+  const links = queryAll(cell, 'a[href*="/status/"]');
+  let fallback: { handle: string; tweetId: string } | null = null;
+  for (const link of links) {
+    const href = link.getAttribute("href") ?? "";
+    const statusMatch = /\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/.exec(href);
+    if (!statusMatch?.[1] || !statusMatch[2]) continue;
+    const parsed = { handle: statusMatch[1].toLowerCase(), tweetId: statusMatch[2] };
+    if (preferredHandle && parsed.handle === preferredHandle) return parsed;
+    if (!fallback) fallback = parsed;
+  }
+  return fallback;
+}
+
 function extractRepostNotifications(
   doc: Document,
   ownerHandle: string | null,
 ): CapturedItem[] {
   const items: CapturedItem[] = [];
-  const cells = queryAll(doc, '[data-testid="cellInnerDiv"], [data-testid="notification"]');
 
-  for (const cell of cells) {
+  for (const cell of notificationCells(doc)) {
     if (cell.querySelector('article[data-testid="tweet"]')) continue;
     const label = textOf(cell);
     if (!REPOST_NOTIFICATION.test(label)) continue;
 
-    const statusLink = cell.querySelector('a[href*="/status/"]');
-    const href = statusLink?.getAttribute("href") ?? "";
-    const statusMatch = /\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/.exec(href);
-    if (!statusMatch?.[2]) continue;
-
-    const actorLink = cell.querySelector('a[href^="/"]');
-    const actorHandle = normalizeHandle(actorLink?.getAttribute("href")?.split("/").filter(Boolean)[0]);
-    if (!actorHandle) continue;
-    if (ownerHandle && handlesEqual(actorHandle, ownerHandle)) continue;
+    const actor = actorFromNotificationCell(cell);
+    const status = statusFromNotificationCell(cell, null);
+    if (!actor || !status) continue;
+    if (ownerHandle && handlesEqual(actor.handle, ownerHandle)) continue;
 
     items.push({
       type: "repost",
-      authorHandle: actorHandle,
-      authorName: textOf(actorLink) || actorHandle,
+      authorHandle: actor.handle,
+      authorName: actor.name,
       excerpt: label,
-      tweetId: statusMatch[2],
-      conversationId: statusMatch[2],
+      tweetId: status.tweetId,
+      conversationId: status.tweetId,
       inReplyToTweetId: null,
-      url: statusUrl(statusMatch[1] ?? ownerHandle ?? "i", statusMatch[2]),
+      url: statusUrl(status.handle ?? ownerHandle ?? "i", status.tweetId),
+      createdAt: cell.querySelector("time")?.getAttribute("datetime") ?? "",
+      unreadCount: null,
+    });
+  }
+
+  return items;
+}
+
+function extractReplyNotifications(
+  doc: Document,
+  ownerHandle: string | null,
+): CapturedItem[] {
+  const items: CapturedItem[] = [];
+
+  for (const cell of notificationCells(doc)) {
+    if (cell.querySelector('article[data-testid="tweet"]')) continue;
+    const label = textOf(cell);
+    if (!REPLY_NOTIFICATION.test(label)) continue;
+    if (REPOST_NOTIFICATION.test(label)) continue;
+
+    const actor = actorFromNotificationCell(cell);
+    const status = statusFromNotificationCell(cell, actor?.handle ?? null);
+    if (!actor || !status) continue;
+    if (ownerHandle && handlesEqual(actor.handle, ownerHandle)) continue;
+
+    items.push({
+      type: "reply",
+      authorHandle: actor.handle,
+      authorName: actor.name,
+      excerpt: label,
+      tweetId: status.tweetId,
+      conversationId: null,
+      inReplyToTweetId: null,
+      url: statusUrl(status.handle, status.tweetId),
       createdAt: cell.querySelector("time")?.getAttribute("datetime") ?? "",
       unreadCount: null,
     });
@@ -161,17 +224,34 @@ function collectProfilePosts(
   return posts;
 }
 
-function oldestTimestamp(values: Array<string | null | undefined>): string | null {
-  let oldest: string | null = null;
-  let oldestMs = Number.POSITIVE_INFINITY;
+function extremeTimestamp(
+  values: Array<string | null | undefined>,
+  pick: "oldest" | "newest",
+): string | null {
+  let chosen: string | null = null;
+  let chosenMs = pick === "oldest" ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
   for (const value of values) {
     if (!value) continue;
     const ms = Date.parse(value);
-    if (Number.isNaN(ms) || ms >= oldestMs) continue;
-    oldestMs = ms;
-    oldest = value;
+    if (Number.isNaN(ms)) continue;
+    if (pick === "oldest" ? ms >= chosenMs : ms <= chosenMs) continue;
+    chosenMs = ms;
+    chosen = value;
   }
-  return oldest;
+  return chosen;
+}
+
+function chronologicalTimestamps(
+  tweets: ParsedTweet[],
+  items: CapturedItem[],
+  profilePosts: ProfilePost[],
+): string[] {
+  const pinnedIds = new Set(tweets.filter((tweet) => tweet.isPinned).map((tweet) => tweet.tweetId));
+  return [
+    ...tweets.filter((tweet) => !tweet.isPinned).map((tweet) => tweet.createdAt),
+    ...items.filter((item) => !pinnedIds.has(item.tweetId)).map((item) => item.createdAt),
+    ...profilePosts.filter((post) => !pinnedIds.has(post.tweetId)).map((post) => post.createdAt),
+  ];
 }
 
 export function captureFromDocument(
@@ -213,6 +293,12 @@ export function captureFromDocument(
     }
 
     if (page.kind === "notifications" || page.kind === "mentions") {
+      for (const extra of extractReplyNotifications(doc, ownerHandle)) {
+        const key = `reply:${extra.tweetId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push(extra);
+      }
       for (const extra of extractRepostNotifications(doc, ownerHandle)) {
         const key = `repost:${extra.authorHandle}:${extra.tweetId}`;
         if (seen.has(key)) continue;
@@ -231,6 +317,7 @@ export function captureFromDocument(
   }
 
   const profilePosts = collectProfilePosts(tweets, ownerHandle, page.kind, page.handle);
+  const visibleChronological = chronologicalTimestamps(tweets, items, profilePosts);
 
   return {
     detectedHandle,
@@ -242,10 +329,7 @@ export function captureFromDocument(
     chatLockReason: dms.lock.reason,
     profilePosts,
     resolvedDmConversationIds: dms.resolvedConversationIds,
-    oldestVisibleAt: oldestTimestamp([
-      ...tweets.map((tweet) => tweet.createdAt),
-      ...items.map((item) => item.createdAt),
-      ...profilePosts.map((post) => post.createdAt),
-    ]),
+    oldestVisibleAt: extremeTimestamp(visibleChronological, "oldest"),
+    newestVisibleAt: extremeTimestamp(visibleChronological, "newest"),
   };
 }

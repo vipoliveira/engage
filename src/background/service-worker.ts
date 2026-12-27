@@ -17,7 +17,7 @@ import { mergeCapture, setItemStatus } from "../core/triage";
 import { normalizeHandle } from "../core/handles";
 import type { CaptureResult } from "../core/types";
 import type { ExtensionMessage, PanelState, ScrollPageResponse, SyncResponse } from "../shared/messages";
-import { isXUrl, notificationsUrl } from "../shared/urls";
+import { isXUrl, mentionsUrl, notificationsUrl } from "../shared/urls";
 
 const store = new AccountStore(new ChromeLocalStorageAdapter());
 
@@ -166,7 +166,7 @@ function createChromeScanDriver(): ScanDriver {
       throwIfAborted(signal);
       const existing = (await findXTabs())[0];
       if (existing?.id) return { tabId: existing.id };
-      const created = await chrome.tabs.create({ url: notificationsUrl(), active: false });
+      const created = await chrome.tabs.create({ url: mentionsUrl(), active: false });
       if (!created.id) {
         throw new Error("Não foi possível abrir o X para a varredura.");
       }

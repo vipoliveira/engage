@@ -61,6 +61,7 @@ export interface CaptureResult {
   profilePosts: ProfilePost[];
   resolvedDmConversationIds: string[];
   oldestVisibleAt: string | null;
+  newestVisibleAt: string | null;
 }
 
 export interface AccountState {
@@ -127,6 +128,7 @@ export function emptyCaptureResult(
     profilePosts: [],
     resolvedDmConversationIds: [],
     oldestVisibleAt: null,
+    newestVisibleAt: null,
     ...partial,
   };
 }

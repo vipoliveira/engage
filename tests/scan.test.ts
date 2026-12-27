@@ -130,6 +130,7 @@ describe("retroactive scan orchestration", () => {
     expect(outcome.cancelled).toBe(false);
     expect(outcome.readNotifications).toBe(true);
     expect(visited).toEqual([
+      "https://x.com/notifications/mentions",
       "https://x.com/notifications",
       "https://x.com/vipoliveiraxyz",
       "https://x.com/vipoliveiraxyz/status/1900000000000000200",
@@ -214,6 +215,7 @@ describe("retroactive scan orchestration", () => {
     const outcome = await runRetroactiveScan(driver, controller.signal);
     expect(outcome.cancelled).toBe(true);
     expect(outcome.notice).toBe(SCAN_CANCELLED_NOTICE);
+    expect(visited).toContain("https://x.com/notifications/mentions");
     expect(visited).toContain("https://x.com/notifications");
     expect(visited).not.toContain("https://x.com/messages");
     expect(applied.some((capture) => capture.items.some((item) => item.tweetId === "1900000000000000001"))).toBe(
@@ -440,8 +442,178 @@ describe("scan scroll progress and lazy-load tolerance", () => {
     });
 
     await runRetroactiveScan(driver, new AbortController().signal);
+    expect(scrollsByUrl["https://x.com/notifications/mentions"]).toBe(2);
     expect(scrollsByUrl["https://x.com/notifications"]).toBe(2);
     expect(scrollsByUrl["https://x.com/messages"]).toBe(2);
     expect(scrollsByUrl["https://x.com/notifications"]).toBeLessThan(SCAN_MAX_SCROLLS.notifications);
+  });
+});
+
+describe("stage 1 mentions-first notifications scan", () => {
+  it("scans notifications/mentions before the All notifications tab", async () => {
+    const mentionReply = replyItem({
+      tweetId: "1900000000000000401",
+      url: "https://x.com/marina_leitora/status/1900000000000000401",
+      excerpt: "Respondendo a @vipoliveiraxyz",
+    });
+    const { driver, visited, applied } = createDriver({
+      captures: {
+        "https://x.com/notifications/mentions": captureResult({
+          pageUrl: "https://x.com/notifications/mentions",
+          items: [mentionReply],
+        }),
+        "https://x.com/notifications": captureResult({
+          pageUrl: "https://x.com/notifications",
+          items: [replyItem()],
+        }),
+        "https://x.com/vipoliveiraxyz": captureResult({
+          pageUrl: "https://x.com/vipoliveiraxyz",
+          items: [],
+          profilePosts: [],
+        }),
+        "https://x.com/messages": captureResult({
+          pageUrl: "https://x.com/messages",
+          items: [],
+        }),
+      },
+    });
+
+    await runRetroactiveScan(driver, new AbortController().signal);
+    expect(visited.slice(0, 2)).toEqual([
+      "https://x.com/notifications/mentions",
+      "https://x.com/notifications",
+    ]);
+    expect(applied[0]?.pageUrl).toBe("https://x.com/notifications/mentions");
+    expect(applied.some((capture) => capture.items.some((item) => item.tweetId === "1900000000000000401"))).toBe(
+      true,
+    );
+  });
+
+  it("keeps Stage 1 progress monotonic across mentions and All notifications", async () => {
+    const { driver, progress } = createDriver({
+      captures: {
+        "https://x.com/notifications/mentions": captureResult({
+          pageUrl: "https://x.com/notifications/mentions",
+          items: [replyItem()],
+        }),
+        "https://x.com/notifications": captureResult({
+          pageUrl: "https://x.com/notifications",
+          items: [replyItem()],
+        }),
+        "https://x.com/vipoliveiraxyz": captureResult({
+          pageUrl: "https://x.com/vipoliveiraxyz",
+          items: [],
+          profilePosts: [],
+        }),
+        "https://x.com/messages": captureResult({
+          pageUrl: "https://x.com/messages",
+          items: [],
+        }),
+      },
+      scroll: (_url, scrollIndex) => ({
+        atBottom: false,
+        scrolled: true,
+        scrollY: (scrollIndex + 1) * 800,
+      }),
+    });
+
+    await runRetroactiveScan(driver, new AbortController().signal);
+    const stage1 = progress.filter((entry) => entry.stage === 1).map((entry) => entry.percent);
+    expect(stage1[0]).toBe(scanProgressPercent(1, 0.05));
+    expect(stage1.at(-1)).toBe(scanProgressPercent(1, 1));
+    expect(stage1).toEqual([...stage1].sort((left, right) => left - right));
+    expect(stage1.some((percent) => percent > scanProgressPercent(1, 0.05) && percent < 20)).toBe(true);
+    expect(stage1.some((percent) => percent >= 20 && percent < scanProgressPercent(1, 1))).toBe(true);
+  });
+
+  it("honors cancellation during the mentions pass before opening All notifications", async () => {
+    const controller = new AbortController();
+    const { driver, visited } = createDriver({
+      controller,
+      abortAfterUrl: "https://x.com/notifications/mentions",
+      captures: {
+        "https://x.com/notifications/mentions": captureResult({
+          pageUrl: "https://x.com/notifications/mentions",
+          items: [replyItem()],
+        }),
+      },
+    });
+
+    const outcome = await runRetroactiveScan(driver, controller.signal);
+    expect(outcome.cancelled).toBe(true);
+    expect(visited).toEqual(["https://x.com/notifications/mentions"]);
+    expect(visited).not.toContain("https://x.com/notifications");
+  });
+});
+
+describe("lookback stop uses chronological items only", () => {
+  it("does not stop the profile scan when a pinned post is older than 14 days", async () => {
+    const { driver, visited, scrollsByUrl } = createDriver({
+      captures: (url, captureIndex) => {
+        if (url === "https://x.com/vipoliveiraxyz") {
+          return captureResult({
+            pageUrl: url,
+            items: [],
+            profilePosts: [
+              {
+                tweetId: "1900000000000000701",
+                url: "https://x.com/vipoliveiraxyz/status/1900000000000000701",
+                createdAt: "2026-12-26T10:00:00.000Z",
+              },
+            ],
+            oldestVisibleAt: "2026-12-26T10:00:00.000Z",
+            newestVisibleAt: "2026-12-26T10:00:00.000Z",
+          });
+        }
+        if (url === "https://x.com/vipoliveiraxyz/status/1900000000000000701") {
+          return captureResult({ pageUrl: url, items: [] });
+        }
+        return captureResult({
+          pageUrl: url,
+          items: url.includes("/notifications") ? [replyItem()] : [],
+          oldestVisibleAt: "2026-12-26T10:00:00.000Z",
+          newestVisibleAt: "2026-12-26T10:00:00.000Z",
+        });
+      },
+      scroll: (url, scrollIndex) => {
+        if (url !== "https://x.com/vipoliveiraxyz") {
+          return { atBottom: true, scrolled: false, scrollY: 0 };
+        }
+        if (scrollIndex < 2) return { atBottom: false, scrolled: true, scrollY: (scrollIndex + 1) * 800 };
+        return { atBottom: true, scrolled: false, scrollY: 1600 };
+      },
+    });
+
+    await runRetroactiveScan(driver, new AbortController().signal);
+    expect(visited).toContain("https://x.com/vipoliveiraxyz/status/1900000000000000701");
+    expect(scrollsByUrl["https://x.com/vipoliveiraxyz"]).toBeGreaterThan(0);
+  });
+
+  it("stops a surface when every newly captured chronological item is older than 14 days", async () => {
+    const { driver, scrollsByUrl } = createDriver({
+      captures: (url) => {
+        if (url === "https://x.com/notifications/mentions") {
+          return captureResult({
+            pageUrl: url,
+            items: [
+              replyItem({
+                createdAt: "2026-12-01T10:00:00.000Z",
+              }),
+            ],
+            oldestVisibleAt: "2026-11-28T10:00:00.000Z",
+            newestVisibleAt: "2026-12-01T10:00:00.000Z",
+          });
+        }
+        return captureResult({
+          pageUrl: url,
+          items: [],
+          profilePosts: [],
+        });
+      },
+      scroll: () => ({ atBottom: false, scrolled: true, scrollY: 800 }),
+    });
+
+    await runRetroactiveScan(driver, new AbortController().signal);
+    expect(scrollsByUrl["https://x.com/notifications/mentions"] ?? 0).toBe(0);
   });
 });
