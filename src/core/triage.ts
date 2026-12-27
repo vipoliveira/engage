@@ -1,0 +1,153 @@
+import { handlesEqual, normalizeHandle } from "./handles";
+import { itemIdFor } from "./ids";
+import type {
+  AccountState,
+  CaptureResult,
+  CapturedItem,
+  OwnerReplySignal,
+  QueueItem,
+} from "./types";
+
+function isSelfAuthored(authorHandle: string, ownerHandle: string): boolean {
+  return handlesEqual(authorHandle, ownerHandle);
+}
+
+function mergeExisting(existing: QueueItem, incoming: CapturedItem, nowIso: string): QueueItem {
+  return {
+    ...existing,
+    authorName: incoming.authorName || existing.authorName,
+    excerpt: incoming.excerpt || existing.excerpt,
+    url: incoming.url || existing.url,
+    conversationId: incoming.conversationId ?? existing.conversationId,
+    inReplyToTweetId: incoming.inReplyToTweetId ?? existing.inReplyToTweetId,
+    createdAt: existing.createdAt || incoming.createdAt,
+    lastSeenAt: nowIso,
+  };
+}
+
+function createPendingItem(incoming: CapturedItem, nowIso: string): QueueItem {
+  const authorHandle = normalizeHandle(incoming.authorHandle) ?? incoming.authorHandle.toLowerCase();
+  return {
+    id: itemIdFor({ ...incoming, authorHandle }),
+    type: incoming.type,
+    status: "pending",
+    authorHandle,
+    authorName: incoming.authorName,
+    excerpt: incoming.excerpt,
+    tweetId: incoming.tweetId,
+    conversationId: incoming.conversationId,
+    inReplyToTweetId: incoming.inReplyToTweetId,
+    url: incoming.url,
+    createdAt: incoming.createdAt || nowIso,
+    firstSeenAt: nowIso,
+    lastSeenAt: nowIso,
+    statusUpdatedAt: null,
+  };
+}
+
+export function ownerReplyResolvesItem(item: QueueItem, reply: OwnerReplySignal): boolean {
+  if (reply.inReplyToTweetId && reply.inReplyToTweetId === item.tweetId) {
+    return true;
+  }
+
+  if (item.type === "reply" && reply.conversationId && reply.conversationId === item.tweetId) {
+    return true;
+  }
+
+  if (
+    reply.conversationId &&
+    item.conversationId &&
+    reply.conversationId === item.conversationId &&
+    reply.inReplyToHandle &&
+    handlesEqual(reply.inReplyToHandle, item.authorHandle)
+  ) {
+    return true;
+  }
+
+  if (
+    item.type === "repost" &&
+    reply.inReplyToTweetId &&
+    reply.inReplyToTweetId === item.tweetId
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function applyOwnerReplies(
+  items: Record<string, QueueItem>,
+  ownerReplies: OwnerReplySignal[],
+  nowIso: string,
+): Record<string, QueueItem> {
+  if (ownerReplies.length === 0) return items;
+
+  const next: Record<string, QueueItem> = { ...items };
+  for (const item of Object.values(next)) {
+    if (item.status !== "pending") continue;
+    const matched = ownerReplies.some((reply) => ownerReplyResolvesItem(item, reply));
+    if (!matched) continue;
+    next[item.id] = {
+      ...item,
+      status: "replied",
+      statusUpdatedAt: nowIso,
+    };
+  }
+  return next;
+}
+
+export function mergeCapture(
+  state: AccountState,
+  capture: CaptureResult,
+  nowIso = capture.capturedAt,
+): AccountState {
+  const owner = normalizeHandle(state.handle);
+  if (!owner) {
+    throw new Error("Handle da conta inválido");
+  }
+
+  const items: Record<string, QueueItem> = { ...state.items };
+
+  for (const incoming of capture.items) {
+    if (!incoming.tweetId) continue;
+    if (isSelfAuthored(incoming.authorHandle, owner)) continue;
+
+    const authorHandle = normalizeHandle(incoming.authorHandle);
+    if (!authorHandle) continue;
+
+    const normalizedIncoming: CapturedItem = { ...incoming, authorHandle };
+    const id = itemIdFor(normalizedIncoming);
+    const existing = items[id];
+    items[id] = existing
+      ? mergeExisting(existing, normalizedIncoming, nowIso)
+      : createPendingItem(normalizedIncoming, nowIso);
+  }
+
+  return {
+    handle: owner,
+    lastSyncAt: nowIso,
+    items: applyOwnerReplies(items, capture.ownerReplies, nowIso),
+  };
+}
+
+export function setItemStatus(
+  state: AccountState,
+  itemId: string,
+  status: QueueItem["status"],
+  nowIso: string,
+): AccountState {
+  const existing = state.items[itemId];
+  if (!existing) return state;
+  return {
+    ...state,
+    items: {
+      ...state.items,
+      [itemId]: {
+        ...existing,
+        status,
+        statusUpdatedAt: nowIso,
+      },
+    },
+  };
+}
+
