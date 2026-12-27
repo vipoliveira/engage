@@ -6,6 +6,11 @@ import {
   formatSyncRelative,
   isQueueAgeOld,
 } from "../core/time";
+import {
+  emptyQueueView,
+  NOTIFICATIONS_SYNC_NOTICE,
+  OPEN_NOTIFICATIONS_CTA,
+} from "../core/sync";
 import type { ItemStatus, QueueItem, QueueSort, TypeFilter } from "../core/types";
 import type { ExtensionMessage, PanelState, SyncResponse } from "../shared/messages";
 import "./tokens.css";
@@ -27,6 +32,7 @@ interface UiState {
   handleInput: string;
   notice: string | null;
   error: string | null;
+  notificationsHint: boolean;
 }
 
 const ui: UiState = {
@@ -37,6 +43,7 @@ const ui: UiState = {
   handleInput: "",
   notice: null,
   error: null,
+  notificationsHint: false,
 };
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -57,6 +64,7 @@ async function send<T>(message: ExtensionMessage): Promise<T> {
 function clearMessages(): void {
   ui.notice = null;
   ui.error = null;
+  ui.notificationsHint = false;
 }
 
 async function refresh(): Promise<void> {
@@ -168,6 +176,35 @@ function renderLoggedOut(panel: PanelState | null): string {
           <span class="mono">${escapeHtml(formatLastSyncFooter(panel?.lastSyncAt ?? null))}</span>
         </div>
       </div>
+    </section>
+  `;
+}
+
+function renderNotificationsNotice(): string {
+  return `
+    <div class="sync-hint">
+      <p>${escapeHtml(ui.notice ?? NOTIFICATIONS_SYNC_NOTICE)}</p>
+      <button type="button" class="btn btn-primary" id="open-notifications">${escapeHtml(OPEN_NOTIFICATIONS_CTA)} ${ICONS.external}</button>
+    </div>
+  `;
+}
+
+function renderNeedsNotifications(panel: PanelState, counts: ReturnType<typeof countByStatus>): string {
+  return `
+    <section class="panel">
+      ${renderHeader(panel, 0, { all: 0, reply: 0, repost: 0 }, false)}
+      <div class="state">
+        <div class="state-mid">
+          <h2>Sincronize pelas notificações</h2>
+          <p>${escapeHtml(NOTIFICATIONS_SYNC_NOTICE)}</p>
+          <div class="state-row">
+            <button type="button" class="btn btn-primary" id="open-notifications">${escapeHtml(OPEN_NOTIFICATIONS_CTA)} ${ICONS.external}</button>
+            <button type="button" class="btn btn-secondary" id="sync">${ICONS.refresh}Verificar novamente</button>
+          </div>
+          <p class="state-note">A fila só fica completa depois de ler x.com/notifications. Esta página sozinha não confirma Inbox zero.</p>
+        </div>
+      </div>
+      ${renderStatusSwitch(counts)}
     </section>
   `;
 }
@@ -293,7 +330,14 @@ function render(): void {
   }
 
   if (ui.status === "pending" && pendingItems.length === 0) {
-    app.innerHTML = renderInboxZero(panel, counts);
+    const emptyView = emptyQueueView({
+      pendingCount: 0,
+      lastNotificationsSyncAt: panel.lastNotificationsSyncAt,
+    });
+    app.innerHTML =
+      emptyView === "needs-notifications" || ui.notificationsHint
+        ? renderNeedsNotifications(panel, counts)
+        : renderInboxZero(panel, counts);
     bind();
     return;
   }
@@ -302,7 +346,7 @@ function render(): void {
     <section class="panel">
       ${renderHeader(panel, counts.pending, types, visible.length > 0 || ui.status === "pending")}
       ${ui.error ? `<p class="notice error">${escapeHtml(ui.error)}</p>` : ""}
-      ${ui.notice ? `<p class="notice">${escapeHtml(ui.notice)}</p>` : ""}
+      ${ui.notificationsHint ? renderNotificationsNotice() : ui.notice ? `<p class="notice">${escapeHtml(ui.notice)}</p>` : ""}
       ${
         visible.length === 0
           ? `<div class="state"><div class="state-mid"><p>Nenhum item neste filtro.</p></div></div>`
@@ -325,11 +369,12 @@ async function runSync(): Promise<void> {
   render();
   const result = await send<SyncResponse>({ type: "SYNC" });
   if (result.state) ui.panel = result.state;
+  ui.notificationsHint = Boolean(result.needsNotificationsTab);
   if (!result.ok) {
     ui.error = result.error ?? "Falha ao sincronizar.";
-    ui.notice = null;
+    ui.notice = result.notice ?? null;
   } else {
-    ui.notice = null;
+    ui.notice = result.notice ?? null;
     ui.error = null;
   }
   render();
@@ -341,6 +386,10 @@ function bind(): void {
   });
 
   document.querySelector("#open-x")?.addEventListener("click", async () => {
+    await send({ type: "OPEN_NOTIFICATIONS" });
+  });
+
+  document.querySelector("#open-notifications")?.addEventListener("click", async () => {
     await send({ type: "OPEN_NOTIFICATIONS" });
   });
 

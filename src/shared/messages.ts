@@ -17,11 +17,13 @@ export interface PanelState {
   pendingCount: number;
   xTabOpen: boolean;
   loggedIn: boolean;
+  lastNotificationsSyncAt: string | null;
 }
 
 export interface SyncResponse {
   ok: boolean;
   needsNotificationsTab: boolean;
   error?: string;
+  notice?: string;
   state?: PanelState;
 }

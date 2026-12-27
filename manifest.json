@@ -3,7 +3,7 @@
   "name": "Engage",
   "version": "0.1.0",
   "description": "Lista e faz a triagem local de replies e reposts não respondidos no X.",
-  "permissions": ["sidePanel", "storage", "activeTab", "tabs"],
+  "permissions": ["sidePanel", "storage", "activeTab", "tabs", "scripting"],
   "host_permissions": ["https://x.com/*", "https://twitter.com/*"],
   "background": {
     "service_worker": "background.js"

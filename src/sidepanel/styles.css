@@ -420,3 +420,27 @@ button {
 .notice.error {
   color: var(--engaje-ink);
 }
+
+.sync-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--engaje-space-4);
+  margin: 10px var(--engaje-panel-padding-x) 0;
+  padding: 10px 0 10px 10px;
+  border-left: 2px solid var(--engaje-accent);
+}
+
+.sync-hint p {
+  margin: 0;
+  max-width: 320px;
+  color: var(--engaje-muted);
+  font-size: var(--engaje-text-context);
+  line-height: var(--engaje-leading-state);
+}
+
+.sync-hint .btn {
+  height: var(--engaje-control-height-lg);
+  padding: 0 12px;
+  font-size: 12.5px;
+}
