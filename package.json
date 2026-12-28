@@ -1,6 +1,6 @@
 {
   "name": "engage",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "description": "Chrome MV3 extension to triage unreplied X replies, quote posts, and DMs",
   "license": "MIT",
