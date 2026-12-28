@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Engage",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Lista e faz a triagem local de replies, citações e DMs não respondidos no X.",
   "permissions": ["sidePanel", "storage", "activeTab", "tabs", "scripting"],
   "host_permissions": [
