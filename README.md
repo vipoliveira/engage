@@ -60,7 +60,7 @@ Se o @ logado não for detectado, informe o handle no painel e salve.
 
 ## Uso
 
-- Para liberar a fila, siga `@vipoliveiraxyz` no X e dê uma estrela em `vipoliveira/engage` no GitHub. A verificação é local, pelo DOM dessas páginas, e a extensão nunca clica em Seguir ou Star. A conta `@vipoliveiraxyz` entra direto.
+- Para liberar a fila, basta seguir `@vipoliveiraxyz` no X. Dar uma estrela em `vipoliveira/engage` no GitHub é opcional e não interfere no desbloqueio. A verificação é local, pelo DOM do perfil, e a extensão nunca clica em Seguir ou Star. A conta `@vipoliveiraxyz` entra direto.
 - A fila ativa usa as abas **Todos**, **Replies**, **Citações** e **DMs**, com ordem compacta **Antigos**, **Recentes** ou **Autor**. Reposts puros, sem comentário, ficam de fora.
 - Atalhos: `↑`/`↓` movem o foco, `Enter` abre no X, `E` marca Respondido, `I` ignora. **Desfazer** no toast restaura o item.
 - Cada item pendente tem **Abrir no X**, **Respondido** e **Ignorar**. DMs abrem a conversa em `x.com/messages/...`.

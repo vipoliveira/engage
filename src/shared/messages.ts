@@ -15,8 +15,7 @@ export type ExtensionMessage =
   | { type: "OPEN_CREATOR_PROFILE" }
   | { type: "OPEN_ENGAGE_REPO" }
   | { type: "VERIFY_GATE" }
-  | { type: "GATE_STAR_RESULT"; starred: boolean; pageUrl: string }
-  | { type: "START_STAR_CHECK" };
+  | { type: "GATE_STAR_RESULT"; starred: boolean; pageUrl: string };
 
 export interface PanelState {
   meta: AppMeta;
@@ -41,11 +40,6 @@ export interface GateVerifyResponse {
   gateUnlocked: boolean;
   note: string | null;
   state?: PanelState;
-}
-
-export interface StarCheckResult {
-  starred: boolean;
-  pageUrl: string;
 }
 
 export interface SyncResponse {

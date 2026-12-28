@@ -1,16 +1,15 @@
 import {
   GATE_COPY,
-  GATE_DONE_LABEL,
   GATE_FOLLOW_CTA,
   GATE_FOLLOW_SUB,
   GATE_FOOTER_REPO,
   GATE_PLAN_PILL,
-  GATE_STAR_CTA,
-  GATE_STAR_SUB,
+  GATE_PROGRESS_LABEL,
+  GATE_STAR_INVITE,
+  GATE_STAR_THANKS,
   GATE_TITLE,
   GATE_TRUST_NOTE,
   GATE_VERIFY_CTA,
-  nextIncompleteStep,
 } from "../core/gate";
 import { displayHandle, normalizeHandle } from "../core/handles";
 import { moveFocusedIndex, nextTypeFilter, queueKeyAction } from "../core/keyboard";
@@ -116,8 +115,6 @@ const ICONS = {
   external: `<svg class="i-ext" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 9.8 9.8 4.2"/><path d="M5.2 4.2h4.6v4.6"/></svg>`,
   externalCta: `<svg class="i-ext" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 9.8 9.8 4.2"/><path d="M5.2 4.2h4.6v4.6"/></svg>`,
   check: `<svg class="i-check" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7.4 2.6 2.6 5.4-5.8"/></svg>`,
-  checkSm: `<svg width="11" height="11" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7.4 2.6 2.6 5.4-5.8"/></svg>`,
-  checkMark: `<svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7.4 2.6 2.6 5.4-5.8"/></svg>`,
   externalSm: `<svg class="i-ext" width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 9.8 9.8 4.2"/><path d="M5.2 4.2h4.6v4.6"/></svg>`,
   chev: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 4.7 2.8 2.8 2.8-2.8"/></svg>`,
   reply: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 2.6 2.1 5.1l2.5 2.5"/><path d="M2.1 5.1h5.3A2.5 2.5 0 0 1 9.9 7.6v1.8"/></svg>`,
@@ -445,54 +442,26 @@ function renderHandlePrompt(panel: PanelState | null): string {
   `;
 }
 
-function gateStepState(done: boolean, active: boolean): string {
-  if (done) return "is-done";
-  if (active) return "is-active";
-  return "is-pending";
-}
-
-function renderGateStep(options: {
-  index: number;
-  done: boolean;
-  active: boolean;
-  titleHtml: string;
-  subtitle: string;
-  actionId: string;
-  actionLabel: string;
-}): string {
-  const state = gateStepState(options.done, options.active);
-  const mark = options.done ? ICONS.checkMark : String(options.index);
-  const trailing = options.done
-    ? `<span class="eg-done-pill">${ICONS.checkSm}${escapeHtml(GATE_DONE_LABEL)}</span>`
-    : "";
-  const body = options.done
-    ? `<span class="eg-step-title">${options.titleHtml}</span>`
-    : `<span class="eg-step-title">${options.titleHtml}</span>
-            <span class="eg-step-row">
-              <span class="eg-step-sub">${escapeHtml(options.subtitle)}</span>
-              <button type="button" class="eg-step-btn" id="${options.actionId}">${escapeHtml(options.actionLabel)} ${ICONS.externalSm}</button>
-            </span>`;
+function renderFollowStep(): string {
   return `
-        <li class="eg-step ${state}">
-          <span class="eg-step-mark" aria-hidden="true">${mark}</span>
+        <li class="eg-step">
+          <span class="eg-step-mark" aria-hidden="true">1</span>
           <span class="eg-step-body">
-            ${body}
+            <span class="eg-step-title">Seguir <span class="mono">@vipoliveiraxyz</span> no X</span>
+            <span class="eg-step-row">
+              <span class="eg-step-sub">${escapeHtml(GATE_FOLLOW_SUB)}</span>
+              <button type="button" class="eg-step-btn" id="open-creator">${escapeHtml(GATE_FOLLOW_CTA)} ${ICONS.externalSm}</button>
+            </span>
           </span>
-          ${trailing}
         </li>`;
 }
 
+function renderStarInvite(starred: boolean): string {
+  if (starred) return `<p class="eg-star-invite">${escapeHtml(GATE_STAR_THANKS)}</p>`;
+  return `<button type="button" class="eg-star-invite" id="open-repo">${escapeHtml(GATE_STAR_INVITE)} ${ICONS.externalSm}</button>`;
+}
+
 function renderGate(panel: PanelState): string {
-  const snapshot = {
-    followUnlocked: panel.followUnlocked,
-    starUnlocked: panel.starUnlocked,
-    gateUnlockedAt: panel.gateUnlockedAt,
-    ownerBypass: false,
-    unlocked: panel.gateUnlocked,
-  };
-  const next = nextIncompleteStep(snapshot);
-  const doneCount = Number(panel.followUnlocked) + Number(panel.starUnlocked);
-  const bothDone = doneCount === 2;
   return `
     <section class="eg-panel">
       ${renderHeader(0, false, false, true)}
@@ -501,33 +470,17 @@ function renderGate(panel: PanelState): string {
           <img class="eg-art" src="assets/antique-key.png" alt="">
           <h1>${escapeHtml(GATE_TITLE)}</h1>
           <p class="eg-unlock-sub">${escapeHtml(GATE_COPY)}</p>
-          <ol class="eg-steps" aria-label="Passos para desbloquear">
-            ${renderGateStep({
-              index: 1,
-              done: panel.followUnlocked,
-              active: next === "follow",
-              titleHtml: `Seguir <span class="mono">@vipoliveiraxyz</span> no X`,
-              subtitle: GATE_FOLLOW_SUB,
-              actionId: "open-creator",
-              actionLabel: GATE_FOLLOW_CTA,
-            })}
-            ${renderGateStep({
-              index: 2,
-              done: panel.starUnlocked,
-              active: next === "star",
-              titleHtml: `Dar star em <span class="mono">vipoliveira/engage</span>`,
-              subtitle: GATE_STAR_SUB,
-              actionId: "open-repo",
-              actionLabel: GATE_STAR_CTA,
-            })}
+          <ol class="eg-steps" aria-label="Passo para desbloquear">
+            ${renderFollowStep()}
           </ol>
-          <button type="button" class="eg-cta ${bothDone ? "eg-cta-primary" : "eg-cta-secondary"} eg-unlock-cta" id="verify-gate">${escapeHtml(GATE_VERIFY_CTA)}</button>
+          <button type="button" class="eg-cta eg-cta-secondary eg-unlock-cta" id="verify-gate">${escapeHtml(GATE_VERIFY_CTA)}</button>
           <p class="eg-unlock-note">${escapeHtml(GATE_TRUST_NOTE)}</p>
           ${ui.gateNote ? `<p class="eg-gate-note">${escapeHtml(ui.gateNote)}</p>` : ""}
+          ${renderStarInvite(panel.starUnlocked)}
         </div>
       </div>
       <footer class="eg-footer">
-        <span class="status">${doneCount} de 2 concluídos</span>
+        <span class="status">${escapeHtml(GATE_PROGRESS_LABEL)}</span>
         <span class="handle">${escapeHtml(GATE_FOOTER_REPO)}</span>
       </footer>
     </section>

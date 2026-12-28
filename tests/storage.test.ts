@@ -58,11 +58,11 @@ describe("account isolation", () => {
     expect((await store.getMeta()).followUnlocked).toBe(false);
     await store.markFollowUnlocked("2026-12-27T15:00:00.000Z");
     expect((await store.getMeta()).followUnlocked).toBe(true);
-    expect((await store.getMeta()).gateUnlockedAt).toBeNull();
-    await store.markStarUnlocked("2026-12-27T15:01:00.000Z");
+    expect((await store.getMeta()).gateUnlockedAt).toBe("2026-12-27T15:00:00.000Z");
+    await store.markStarUnlocked();
     const meta = await store.getMeta();
     expect(meta.starUnlocked).toBe(true);
-    expect(meta.gateUnlockedAt).toBe("2026-12-27T15:01:00.000Z");
+    expect(meta.gateUnlockedAt).toBe("2026-12-27T15:00:00.000Z");
   });
 
   it("drops stored pure reposts on load and keeps replies, quotes, and DMs", async () => {
