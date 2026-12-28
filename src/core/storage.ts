@@ -159,28 +159,16 @@ export class AccountStore {
 
   async markFollowUnlocked(nowIso = new Date().toISOString()): Promise<AppMeta> {
     const meta = await this.getMeta();
+    if (meta.followUnlocked && meta.gateUnlockedAt) return meta;
     const next = applyFollowUnlock(meta, nowIso);
-    if (
-      next.followUnlocked === meta.followUnlocked &&
-      next.starUnlocked === meta.starUnlocked &&
-      next.gateUnlockedAt === meta.gateUnlockedAt
-    ) {
-      return meta;
-    }
     await this.saveMeta(next);
     return next;
   }
 
-  async markStarUnlocked(nowIso = new Date().toISOString()): Promise<AppMeta> {
+  async markStarUnlocked(): Promise<AppMeta> {
     const meta = await this.getMeta();
-    const next = applyStarUnlock(meta, nowIso);
-    if (
-      next.followUnlocked === meta.followUnlocked &&
-      next.starUnlocked === meta.starUnlocked &&
-      next.gateUnlockedAt === meta.gateUnlockedAt
-    ) {
-      return meta;
-    }
+    if (meta.starUnlocked) return meta;
+    const next = applyStarUnlock(meta);
     await this.saveMeta(next);
     return next;
   }

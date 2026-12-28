@@ -25,7 +25,9 @@ fi
 
 ORIGIN_TRIMMED="${ORIGIN_URL%/}"
 if [[ "${ORIGIN_TRIMMED}" =~ vipoliveira/engaje(\.git)?$ ]]; then
-  NEW_ORIGIN_URL="${ORIGIN_TRIMMED/vipoliveira\/engaje/vipoliveira\/engage}"
+  # Bash 3.2 (macOS) keeps the backslash of an escaped slash in the replacement.
+  NEW_REPO_PATH="vipoliveira/engage"
+  NEW_ORIGIN_URL="${ORIGIN_TRIMMED/vipoliveira\/engaje/${NEW_REPO_PATH}}"
   git remote set-url origin "${NEW_ORIGIN_URL}"
   echo "Remote origin apontava para vipoliveira/engaje; atualizado para vipoliveira/engage."
   echo "  $(redact_url "${ORIGIN_URL}") -> $(redact_url "${NEW_ORIGIN_URL}")"

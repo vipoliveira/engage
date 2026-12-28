@@ -504,25 +504,13 @@ body {
 .eg-step {
   box-sizing: border-box;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid var(--eg-step-line);
+  border: 1px solid rgba(20, 20, 19, 0.22);
   border-radius: var(--eg-radius-lg);
   background: var(--eg-gallery);
   text-align: left;
-}
-.eg-step.is-active {
-  align-items: flex-start;
-  border-color: rgba(20, 20, 19, 0.22);
-}
-.eg-step.is-pending {
-  align-items: flex-start;
-  border-color: var(--eg-step-line);
-}
-.eg-step.is-done {
-  background: var(--eg-paper);
-  border-color: var(--eg-line);
 }
 .eg-step-mark {
   flex: none;
@@ -537,13 +525,6 @@ body {
   color: var(--eg-ink);
   box-shadow: inset 0 0 0 1px rgba(20, 20, 19, 0.22);
 }
-.eg-step.is-pending .eg-step-mark { box-shadow: inset 0 0 0 1px rgba(20, 20, 19, 0.14); }
-.eg-step.is-done .eg-step-mark {
-  background: var(--eg-ink);
-  color: #FFFFFF;
-  box-shadow: none;
-}
-.eg-step.is-done .eg-step-mark svg { transform: translateY(0.5px); }
 .eg-step-body {
   flex: 1 1 auto;
   min-width: 0;
@@ -563,10 +544,6 @@ body {
   font-weight: 400;
   font-size: 12px;
 }
-.eg-step.is-done .eg-step-title {
-  color: var(--eg-secondary);
-  font-weight: 400;
-}
 .eg-step-row {
   margin-top: 3px;
   display: flex;
@@ -582,19 +559,6 @@ body {
   line-height: 1.35;
   color: var(--eg-meta);
   white-space: nowrap;
-}
-.eg-done-pill {
-  flex: none;
-  height: 22px;
-  padding: 0 8px 0 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: var(--eg-radius-xs);
-  background: var(--eg-track);
-  font-weight: 500;
-  font-size: 11.5px;
-  color: var(--eg-ink);
 }
 .eg-step-btn {
   flex: none;
@@ -616,13 +580,6 @@ body {
 .eg-step-btn:hover { background: var(--eg-ink-hover); }
 .eg-step-btn:active { transform: scale(0.98); }
 .eg-step-btn .i-ext { transform: translateY(-0.5px); }
-.eg-step.is-pending .eg-step-btn,
-.eg-panel .eg-step.is-pending .eg-step-btn {
-  background: var(--eg-gallery);
-  color: var(--eg-ink);
-  box-shadow: 0 0 0 1px var(--eg-line-strong), var(--eg-shadow-secondary);
-}
-.eg-step.is-pending .eg-step-btn:hover { background: var(--eg-row-hover); }
 .eg-unlock-cta { width: 100%; margin-top: 14px; }
 .eg-unlock-note {
   margin: 10px 0 0;
@@ -636,6 +593,17 @@ body {
   font-size: 12px;
   color: var(--eg-meta);
 }
+.eg-star-invite {
+  margin: 18px 0 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--eg-meta);
+  transition: color var(--eg-dur-hover) ease;
+}
+button.eg-star-invite:hover { color: var(--eg-ink); }
 
 .eg-footer {
   flex: none;

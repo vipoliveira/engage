@@ -1,5 +1,5 @@
 import { detectRepoStarred, isEngageRepoUrl } from "../extractors/github-star";
-import type { ExtensionMessage, StarCheckResult } from "../shared/messages";
+import type { ExtensionMessage } from "../shared/messages";
 
 const STAR_DEBOUNCE_MS = 600;
 export const ENGAGE_GITHUB_SCRIPT_INIT_KEY = "__engageGithubStarInitialized";
@@ -15,13 +15,6 @@ type EngageWindow = Window & {
 
 let timer: number | undefined;
 let observer: MutationObserver | undefined;
-let messageListener:
-  | ((
-      message: ExtensionMessage,
-      sender: chrome.runtime.MessageSender,
-      sendResponse: (response?: unknown) => void,
-    ) => boolean)
-  | undefined;
 let activeRuntimeId: string | undefined;
 
 function engageWindow(): EngageWindow {
@@ -44,13 +37,6 @@ function readRuntimeId(): string | undefined {
   }
 }
 
-export function readStarState(doc: Document = document, pageUrl = location.href): StarCheckResult {
-  return {
-    starred: detectRepoStarred(doc, pageUrl) === true,
-    pageUrl,
-  };
-}
-
 function clearPendingTimer(): void {
   if (timer === undefined) return;
   window.clearTimeout(timer);
@@ -61,14 +47,6 @@ export function teardownGithubStarScript(): void {
   observer?.disconnect();
   observer = undefined;
   clearPendingTimer();
-  if (messageListener) {
-    try {
-      chrome.runtime?.onMessage?.removeListener(messageListener);
-    } catch {
-      // The extension context may already be gone.
-    }
-    messageListener = undefined;
-  }
   const runtimeId = activeRuntimeId;
   activeRuntimeId = undefined;
   const guard = engageWindow()[ENGAGE_GITHUB_SCRIPT_INIT_KEY];
@@ -107,31 +85,9 @@ function scheduleStarCheck(): void {
       return;
     }
     if (!isEngageRepoUrl(location.href)) return;
-    const payload = readStarState();
-    if (!payload.starred) return;
-    safeSend({ type: "GATE_STAR_RESULT", starred: true, pageUrl: payload.pageUrl });
+    if (detectRepoStarred(document, location.href) !== true) return;
+    safeSend({ type: "GATE_STAR_RESULT", starred: true, pageUrl: location.href });
   }, STAR_DEBOUNCE_MS);
-}
-
-function handleRuntimeMessage(
-  message: ExtensionMessage,
-  _sender: chrome.runtime.MessageSender,
-  sendResponse: (response?: unknown) => void,
-): boolean {
-  try {
-    if (!isExtensionContextValid()) {
-      teardownGithubStarScript();
-      return false;
-    }
-    if (message?.type === "START_STAR_CHECK") {
-      sendResponse(readStarState());
-      return true;
-    }
-    return false;
-  } catch {
-    teardownGithubStarScript();
-    return false;
-  }
 }
 
 export function initGithubStarScript(): void {
@@ -154,14 +110,6 @@ export function initGithubStarScript(): void {
     runtimeId,
     teardown: teardownGithubStarScript,
   };
-
-  messageListener = handleRuntimeMessage;
-  try {
-    chrome.runtime.onMessage.addListener(messageListener);
-  } catch {
-    teardownGithubStarScript();
-    return;
-  }
 
   observer = new MutationObserver(() => {
     if (!isExtensionContextValid()) {

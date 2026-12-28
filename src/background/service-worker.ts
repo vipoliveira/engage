@@ -1,11 +1,6 @@
 import { applyCaptureToStore } from "../core/capture-apply";
 import { isLoggedOutXPage } from "../core/capture-guard";
-import {
-  GATE_FOLLOW_PENDING_NOTE,
-  GATE_STAR_PENDING_NOTE,
-  GATE_VERIFY_PENDING_NOTE,
-  gateSnapshot,
-} from "../core/gate";
+import { GATE_FOLLOW_PENDING_NOTE, gateSnapshot } from "../core/gate";
 import { pendingCount, listItems } from "../core/queue";
 import {
   abortableSleep,
@@ -28,7 +23,6 @@ import type {
   GateVerifyResponse,
   PanelState,
   ScrollPageResponse,
-  StarCheckResult,
   SyncResponse,
 } from "../shared/messages";
 import {
@@ -297,55 +291,19 @@ async function waitForUrl(tabId: number, predicate: (url: string | undefined) =>
   }
 }
 
-async function injectGithubStarScript(tabId: number): Promise<void> {
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    files: ["github-star.js"],
-  });
-}
-
-async function checkFollowOnTab(tabId: number): Promise<boolean> {
+async function checkFollowOnTab(tabId: number): Promise<void> {
   const capture = await captureFromTab(tabId);
   if (capture?.followingCreator === true) {
     await store.markFollowUnlocked(capture.capturedAt);
-    return true;
   }
-  return false;
-}
-
-async function checkStarOnTab(tabId: number): Promise<boolean> {
-  const send = async (): Promise<StarCheckResult | undefined> => {
-    try {
-      return (await chrome.tabs.sendMessage(tabId, {
-        type: "START_STAR_CHECK",
-      } satisfies ExtensionMessage)) as StarCheckResult | undefined;
-    } catch {
-      return undefined;
-    }
-  };
-
-  let result = await send();
-  if (!result) {
-    try {
-      await injectGithubStarScript(tabId);
-    } catch {
-      return false;
-    }
-    result = await send();
-  }
-  if (result?.starred && isEngageRepoUrl(result.pageUrl)) {
-    await store.markStarUnlocked();
-    return true;
-  }
-  return false;
 }
 
 async function verifyGate(): Promise<GateVerifyResponse> {
   const handle = await store.resolveActiveHandle();
   await store.persistOwnerBypass(handle);
-  let snapshot = gateSnapshot(await store.getMeta(), handle);
+  const snapshot = gateSnapshot(await store.getMeta(), handle);
 
-  if (!snapshot.followUnlocked) {
+  if (!snapshot.unlocked) {
     let profileTab = (await findXTabs()).find((tab) => isCreatorProfileUrl(tab.url ?? ""));
     if (!profileTab?.id) {
       profileTab = await chrome.tabs.create({ url: creatorProfileUrl(), active: true });
@@ -354,24 +312,8 @@ async function verifyGate(): Promise<GateVerifyResponse> {
     if (profileTab?.id) await checkFollowOnTab(profileTab.id);
   }
 
-  snapshot = gateSnapshot(await store.getMeta(), handle);
-  if (!snapshot.starUnlocked) {
-    let repoTab = (await findRepoTabs())[0];
-    if (!repoTab?.id) {
-      repoTab = await chrome.tabs.create({ url: engageRepoUrl(), active: true });
-      if (repoTab.id) await waitForUrl(repoTab.id, (url) => isEngageRepoUrl(url));
-    }
-    if (repoTab?.id) await checkStarOnTab(repoTab.id);
-  }
-
   const state = await buildPanelState();
-  const note = state.gateUnlocked
-    ? null
-    : !state.followUnlocked && !state.starUnlocked
-      ? GATE_VERIFY_PENDING_NOTE
-      : !state.followUnlocked
-        ? GATE_FOLLOW_PENDING_NOTE
-        : GATE_STAR_PENDING_NOTE;
+  const note = state.gateUnlocked ? null : GATE_FOLLOW_PENDING_NOTE;
 
   return {
     ok: true,
